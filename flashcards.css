@@ -1,0 +1,780 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* ---- Main window ---------------------------------------------------------- */
+
+/* Icons are set from the script: this stylesheet may not link to chrome:// images. */
+#zfc-open {
+  fill: currentColor;
+  -moz-context-properties: fill, fill-opacity;
+}
+
+/* The context pane belongs to reader and note tabs. */
+:root[zfc-active] #zotero-context-pane,
+:root[zfc-active] #zotero-context-splitter {
+  display: none !important;
+}
+
+/* ---- Tab ------------------------------------------------------------------ */
+
+#zfc-root {
+  --zfc-accent: var(--color-accent, #4072e5);
+  --zfc-accent-text: var(--color-accent-text, #fff);
+  --zfc-divider: var(--color-panedivider, #dadada);
+  --zfc-soft: var(--fill-quinary, rgba(0, 0, 0, .04));
+  --zfc-softer: var(--fill-senary, rgba(0, 0, 0, .02));
+  --zfc-secondary: var(--fill-secondary, rgba(0, 0, 0, .55));
+  --zfc-again: var(--accent-red, #db2c3a);
+  --zfc-hard: var(--accent-orange, #ff794c);
+  --zfc-good: var(--accent-green, #39bf68);
+  --zfc-easy: var(--accent-blue, #4072e5);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--material-background, #fff);
+  color: var(--fill-primary, #222);
+  font-size: 13px;
+  outline: none;
+}
+
+/* An element set aside stays out of sight whatever its layout. */
+#zfc-root [hidden] {
+  display: none !important;
+}
+
+/* Zotero caps every button of its window at 25 pixels and pulls it by negative margins. */
+#zfc-root button {
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  -moz-appearance: none;
+  margin: 0;
+  min-height: 0;
+  max-height: none;
+}
+
+#zfc-root button:disabled {
+  opacity: .45;
+}
+
+#zfc-root button:focus-visible,
+#zfc-root input:focus-visible,
+.zfc-rows:focus-visible {
+  outline: 2px solid var(--zfc-accent);
+  outline-offset: 1px;
+}
+
+#zfc-root kbd {
+  font: inherit;
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--fill-quarternary, rgba(0, 0, 0, .12));
+  color: var(--zfc-secondary);
+  background: var(--material-background, #fff);
+}
+
+.zfc-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--material-toolbar, #f6f6f6);
+  border-bottom: 1px solid var(--zfc-divider);
+}
+
+.zfc-nav {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.zfc-nav:hover {
+  background: var(--zfc-soft);
+}
+
+.zfc-nav[data-current] {
+  background: var(--fill-quarternary, rgba(0, 0, 0, .08));
+  font-weight: 600;
+}
+
+.zfc-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--zfc-hard) 16%, transparent);
+  border-bottom: 1px solid var(--zfc-divider);
+}
+
+.zfc-notice-text {
+  flex: 1;
+}
+
+.zfc-screen {
+  flex: 1 1 0;
+  min-height: 0;
+  display: none;
+  flex-direction: column;
+}
+
+#zfc-root[data-screen="home"] .zfc-home,
+#zfc-root[data-screen="review"] .zfc-review,
+#zfc-root[data-screen="done"] .zfc-done,
+#zfc-root[data-screen="list"] .zfc-list {
+  display: flex;
+}
+
+/* ---- Home and end of session ------------------------------------------------ */
+
+.zfc-home,
+.zfc-done {
+  overflow: auto;
+  align-items: center;
+}
+
+.zfc-home-inner {
+  width: min(680px, calc(100% - 48px));
+  padding: 36px 0 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.zfc-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.zfc-counts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.zfc-count {
+  padding: 12px 10px 10px;
+  border-radius: 10px;
+  background: var(--zfc-soft);
+  text-align: center;
+  min-height: 62px;
+}
+
+.zfc-count-n {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* What is due is marked by a bar, not by coloured digits: those would be hard to read on a dark ground. */
+.zfc-count[data-kind="due"] {
+  box-shadow: inset 0 -3px 0 var(--zfc-accent);
+}
+
+.zfc-count-label {
+  margin-top: 2px;
+  color: var(--zfc-secondary);
+}
+
+.zfc-count-sub {
+  font-size: 11px;
+  color: var(--zfc-secondary);
+  min-height: 14px;
+}
+
+.zfc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.zfc-primary {
+  padding: 8px 22px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--zfc-accent);
+  color: var(--zfc-accent-text) !important;
+  font-weight: 600 !important;
+  font-size: 14px !important;
+}
+
+.zfc-primary:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+.zfc-secondary,
+.zfc-menu-button {
+  padding: 6px 14px;
+  border: 1px solid var(--fill-quarternary, rgba(0, 0, 0, .14));
+  border-radius: 7px;
+  background: var(--material-background, #fff);
+}
+
+.zfc-secondary:not(:disabled):hover,
+.zfc-menu-button:hover {
+  background: var(--zfc-soft);
+}
+
+.zfc-plain {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zfc-secondary) !important;
+}
+
+.zfc-plain:not(:disabled):hover {
+  background: var(--zfc-soft);
+}
+
+.zfc-status {
+  color: var(--zfc-secondary);
+  min-height: 18px;
+  line-height: 1.5;
+}
+
+.zfc-empty {
+  padding: 22px 24px;
+  border-radius: 10px;
+  background: var(--zfc-soft);
+}
+
+.zfc-empty-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.zfc-empty-text {
+  color: var(--zfc-secondary);
+  line-height: 1.5;
+}
+
+.zfc-settings {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--zfc-divider);
+  padding-top: 8px;
+}
+
+.zfc-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+}
+
+.zfc-setting-label {
+  color: var(--zfc-secondary);
+}
+
+.zfc-menu-button {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline-end: 26px;
+  position: relative;
+}
+
+.zfc-menu-button::after {
+  content: "▾";
+  position: absolute;
+  inset-inline-end: 9px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--zfc-secondary);
+}
+
+.zfc-segments {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill-quarternary, rgba(0, 0, 0, .08));
+}
+
+.zfc-segment {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.zfc-segment[data-current] {
+  background: var(--material-background, #fff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .18);
+  font-weight: 600;
+}
+
+.zfc-number {
+  width: 56px;
+  padding: 5px 8px;
+  border: 1px solid var(--fill-quarternary, rgba(0, 0, 0, .14));
+  border-radius: 7px;
+  background: var(--material-background, #fff);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.zfc-done-cards {
+  font-size: 15px;
+}
+
+.zfc-tally {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.zfc-tally-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  border-radius: 10px;
+  background: var(--zfc-soft);
+  color: var(--zfc-secondary);
+}
+
+.zfc-tally-n {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.zfc-tally-n {
+  color: var(--fill-primary, #222);
+}
+
+/* The colours of the four answers, as under their buttons. */
+.zfc-tally-item[data-answer="again"] { box-shadow: inset 0 -3px 0 var(--zfc-again); }
+.zfc-tally-item[data-answer="hard"] { box-shadow: inset 0 -3px 0 var(--zfc-hard); }
+.zfc-tally-item[data-answer="good"] { box-shadow: inset 0 -3px 0 var(--zfc-good); }
+.zfc-tally-item[data-answer="easy"] { box-shadow: inset 0 -3px 0 var(--zfc-easy); }
+
+.zfc-done .zfc-primary {
+  align-self: flex-start;
+}
+
+/* ---- Review ----------------------------------------------------------------- */
+
+.zfc-review {
+  align-items: center;
+  background: var(--zfc-softer);
+}
+
+.zfc-review-bar {
+  flex: none;
+  width: min(760px, calc(100% - 32px));
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0 0;
+}
+
+.zfc-progress {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+}
+
+.zfc-progress-text {
+  color: var(--zfc-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.zfc-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill-quarternary, rgba(0, 0, 0, .1));
+  overflow: hidden;
+}
+
+.zfc-progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--zfc-accent);
+  transition: width .15s ease-out;
+}
+
+/* The card takes the height there is, up to that of a sheet: the answers stay where they are from one card to the next. */
+.zfc-card {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 540px;
+  width: min(760px, calc(100% - 32px));
+  margin: 16px 0;
+  box-sizing: border-box;
+  padding: 36px 44px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--zfc-divider);
+  background: var(--material-background, #fff);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .06);
+  outline: none;
+  user-select: text;
+  -moz-user-select: text;
+  cursor: default;
+}
+
+.zfc-review:not([data-revealed]) .zfc-card {
+  cursor: pointer;
+}
+
+.zfc-question {
+  margin: auto 0;
+  text-align: center;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.zfc-card[data-long] .zfc-question {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: start;
+}
+
+/* A definition that asks for its word is read, not glanced at. */
+.zfc-card[data-direction="back"] .zfc-question {
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.zfc-card[data-direction="back"][data-long] .zfc-question {
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.zfc-review[data-revealed] .zfc-question {
+  margin: 0;
+}
+
+.zfc-question p,
+.zfc-answer-text p,
+.zfc-extra p {
+  margin: 0 0 .7em;
+}
+
+.zfc-question p:last-child,
+.zfc-answer-text p:last-child,
+.zfc-extra p:last-child {
+  margin-bottom: 0;
+}
+
+.zfc-answer {
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--zfc-divider);
+}
+
+.zfc-answer-text {
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.zfc-answer-text[data-word] {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.zfc-source {
+  margin-top: 16px;
+  color: var(--zfc-secondary);
+}
+
+.zfc-source cite {
+  font-style: italic;
+}
+
+.zfc-extra {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--zfc-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zfc-review-foot {
+  flex: none;
+  width: min(760px, calc(100% - 32px));
+  /* As high as the answers and the link under them: the card keeps its size when it is turned. */
+  min-height: 128px;
+  box-sizing: border-box;
+  padding-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.zfc-reveal {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 26px;
+}
+
+.zfc-answers {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.zfc-answer-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 6px 7px;
+  border: 1px solid var(--fill-quarternary, rgba(0, 0, 0, .14));
+  border-radius: 9px;
+  background: var(--material-background, #fff);
+  border-bottom-width: 3px;
+}
+
+.zfc-answer-button:hover {
+  background: var(--zfc-soft);
+}
+
+.zfc-answer-button[data-answer="again"] { border-bottom-color: var(--zfc-again); }
+.zfc-answer-button[data-answer="hard"] { border-bottom-color: var(--zfc-hard); }
+.zfc-answer-button[data-answer="good"] { border-bottom-color: var(--zfc-good); }
+.zfc-answer-button[data-answer="easy"] { border-bottom-color: var(--zfc-easy); }
+
+.zfc-answer-label {
+  font-weight: 600;
+}
+
+.zfc-delay {
+  color: var(--zfc-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.zfc-browse-nav {
+  display: flex;
+  gap: 10px;
+}
+
+/* ---- List ------------------------------------------------------------------- */
+
+.zfc-list-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--zfc-divider);
+}
+
+.zfc-query {
+  flex: 1 1 200px;
+  min-width: 160px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--fill-quarternary, rgba(0, 0, 0, .14));
+  border-radius: 7px;
+  background: var(--material-background, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.zfc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.zfc-chip {
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--zfc-soft);
+}
+
+.zfc-chip:hover {
+  background: var(--fill-quarternary, rgba(0, 0, 0, .08));
+}
+
+.zfc-chip[data-current] {
+  background: var(--zfc-accent);
+  color: var(--zfc-accent-text) !important;
+}
+
+.zfc-list-count {
+  margin-inline-start: auto;
+  color: var(--zfc-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.zfc-list-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+
+.zfc-rows-pane {
+  flex: 3 1 0;
+  min-width: 0;
+  position: relative;
+  display: flex;
+}
+
+.zfc-rows {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: auto;
+  outline-offset: -2px !important;
+}
+
+.zfc-spacer {
+  width: 1px;
+}
+
+.zfc-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 34px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--zfc-soft);
+  cursor: default;
+}
+
+.zfc-row:hover {
+  background: var(--zfc-softer);
+}
+
+.zfc-row[data-selected] {
+  background: var(--zfc-accent);
+  color: var(--zfc-accent-text);
+}
+
+.zfc-row-front {
+  flex: 0 0 26%;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zfc-row-back {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--zfc-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zfc-row-status {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--zfc-soft);
+  white-space: nowrap;
+}
+
+.zfc-row[data-status="due"] .zfc-row-status { background: color-mix(in srgb, var(--zfc-accent) 18%, transparent); }
+.zfc-row[data-status="learning"] .zfc-row-status { background: color-mix(in srgb, var(--zfc-hard) 20%, transparent); }
+.zfc-row[data-status="known"] .zfc-row-status { background: color-mix(in srgb, var(--zfc-good) 20%, transparent); }
+.zfc-row[data-status="incomplete"] .zfc-row-status { background: color-mix(in srgb, var(--zfc-again) 14%, transparent); }
+
+.zfc-row-when {
+  flex: 0 0 92px;
+  text-align: end;
+  color: var(--zfc-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.zfc-row[data-selected] .zfc-row-back,
+.zfc-row[data-selected] .zfc-row-when {
+  color: inherit;
+  opacity: .85;
+}
+
+.zfc-row[data-selected] .zfc-row-status {
+  background: rgba(255, 255, 255, .22);
+}
+
+.zfc-list-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--zfc-secondary);
+  pointer-events: none;
+}
+
+.zfc-detail {
+  flex: 2 1 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 22px 24px;
+  border-inline-start: 1px solid var(--zfc-divider);
+  background: var(--zfc-softer);
+  user-select: text;
+  -moz-user-select: text;
+}
+
+.zfc-detail[data-empty] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zfc-detail-pick,
+.zfc-detail-hint {
+  color: var(--zfc-secondary);
+  line-height: 1.5;
+}
+
+.zfc-detail-front {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+.zfc-detail .zfc-answer-text {
+  font-size: 14px;
+}
+
+/* Named from the root, to prevail over the margins taken from every button there. */
+#zfc-root .zfc-detail .zfc-secondary {
+  margin-top: 18px;
+}
