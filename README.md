@@ -12,7 +12,7 @@ L'extension ne modifie jamais la bibliothèque : elle la lit, et garde le suivi 
 
 ## Installation
 
-Il faut Zotero 10.
+Il faut Zotero 10 ou Zotero 11.
 
 1. Téléchargez le fichier `ZotVocab-0.1.0.xpi` depuis la page [Releases](https://github.com/theochass/ZotVocab/releases) du dépôt, ou construisez-le (voir [Construire et tester](#construire-et-tester)).
 2. Dans Zotero : Outils → Extensions, roue dentée, « Install Plugin From File… », puis choisissez le fichier.
@@ -122,12 +122,13 @@ Le suivi est écrit dans un fichier `flashcards/state.json`, dans le répertoire
 
 - **Il reste sur cet ordinateur.** Il n'est pas synchronisé par Zotero : sur un autre ordinateur, les mêmes entrées repartent de zéro. Pour le transporter, copiez le fichier, Zotero fermé.
 - **Votre bibliothèque n'est jamais modifiée** : ni champ, ni marqueur, ni note, ni réglage synchronisé.
-- **Fichier illisible** : il est mis de côté sous un autre nom, dans le même dossier, et le suivi repart de zéro. L'extension vous le signale une fois.
+- **Fichier illisible** : un fichier que l'extension ne comprend pas, ou qu'une version plus récente a écrit, est mis de côté sous un autre nom, dans le même dossier, et le suivi repart de zéro. L'extension vous le signale une fois.
+- **Fichier inaccessible** : un fichier qui est là mais ne peut pas être ouvert, ou ne peut pas être mis de côté, est laissé tel quel et n'est jamais écrasé. Vos réponses ne sont alors pas enregistrées jusqu'au redémarrage de Zotero ; un message le dit tant que cela dure.
 - **Désinstallation** : le fichier reste en place. Supprimez le dossier `flashcards` pour effacer le suivi.
 
 ## Limites
 
-- Zotero 10 uniquement. Seul macOS a été essayé.
+- Zotero 10 et Zotero 11 uniquement : une version plus récente de Zotero désactive l'extension tant qu'elle n'a pas été essayée avec elle. Seul macOS a été essayé.
 - Le suivi n'est pas synchronisé entre ordinateurs.
 - Une carte restaurée de la corbeille pendant une session ne rejoint pas la session en cours ; elle revient à la suivante.
 - Le suivi d'une entrée supprimée reste dans le fichier.
@@ -141,12 +142,12 @@ Le suivi est écrit dans un fichier `flashcards/state.json`, dans le répertoire
 ## Construire et tester
 
 ```sh
-python3 scripts/build.py          # écrit dist/ZotVocab-0.1.0.xpi
+python3 scripts/build.py          # écrit dist/ZotVocab-0.1.1.xpi
 node --test tests/*.test.cjs      # tests unitaires
 python3 tests/runtime/run.py      # contrôles dans un vrai Zotero
 ```
 
-Les contrôles lancent Zotero sans fenêtre, sur un profil et un dossier de données temporaires créés pour l'occasion et coupés du réseau : votre bibliothèque n'est ni lue ni modifiée. Options utiles : `--locale en-US` pour l'interface en anglais, `03 05` pour ne lancer que certains contrôles, `--captures docs/images` pour refaire les captures de cette page. Le vocabulaire des captures et des contrôles est fictif.
+Les contrôles lancent Zotero sans fenêtre, sur un profil et un dossier de données temporaires créés pour l'occasion et coupés du réseau : votre bibliothèque n'est ni lue ni modifiée. Options utiles : `--locale en-US` pour l'interface en anglais, `--zotero <programme>` pour un autre Zotero que celui installé (les contrôles passent dans Zotero 10.0.11 et dans Zotero 11.0), `03 05` pour ne lancer que certains contrôles, `--captures docs/images` pour refaire les captures de cette page. Le vocabulaire des captures et des contrôles est fictif.
 
 Les idées non réalisées sont dans [IDEES.md](IDEES.md).
 

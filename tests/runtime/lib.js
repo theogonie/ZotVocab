@@ -3,8 +3,20 @@
 // function that ends with `return results;`. Given by the runner: Zotero, win
 // (the main window), ROOT (the temporary folder), XPI, VERSION, PLUGIN_ID and
 // CAPTURES (the folder the pictures go to, or null).
+// run.py puts this file in front of each check before it is evaluated in
+// Zotero, so everything here is made anew for every check; what must last
+// from one check to the next is kept on the Zotero object. The helpers drive
+// Zotero as a user would where they can (keys, clicks), and reach into the
+// plugin's controller, and into Zotero's own internals, for the rest: they
+// are written for the Zotero the plugin is checked against.
+
+// What every check file starts with: the document of the main window, and
+// the list the check returns, one [label, passed, detail] for each thing it
+// verified.
 const doc = win.document;
 const results = [];
+// Record one result. detail: what to show when the check fails; anything that
+// can be written as JSON.
 const check = (label, passed, detail) => {
   let text = "";
   if (!passed) {
@@ -13,7 +25,12 @@ const check = (label, passed, detail) => {
   }
   results.push([label, !!passed, text]);
 };
+// Record whether two values are the same, compared as JSON: both are shown
+// when they are not.
 const same = (label, actual, expected) => check(label, JSON.stringify(actual) === JSON.stringify(expected), { actual, expected });
+// Wait; and wait until a test holds, looking every 25 milliseconds for at
+// most ms. until() returns whether it held, and never throws for a test that
+// stays false: the check that follows says what is wrong.
 const sleep = ms => new Promise(resolve => win.setTimeout(resolve, ms));
 const until = async (test, ms = 5000) => {
   for (let end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await test()) return true;
@@ -23,6 +40,8 @@ const until = async (test, ms = 5000) => {
 // both are others after the plugin has been restarted.
 let fc = win.ZoteroFlashcards;
 let Flashcards = fc?.constructor;
+// Whether Zotero runs in French, for the texts the checks compare; and the
+// personal library, where the made-up entries go.
 const french = String(Zotero.locale).startsWith("fr");
 const userLibrary = Zotero.Libraries.userLibraryID;
 // Errors logged since the previous call, less those Zotero logs by itself
@@ -83,6 +102,7 @@ const key = (name, { meta = false, shift = false, code = null } = {}) => {
   keyboard.keyup(event);
   for (let modifier of held.reverse()) keyboard.keyup(modifier);
 };
+// Type a text, one key after the other.
 const typeKeys = text => { for (let character of text) key(character); };
 // A click where the node is drawn, as the mouse sends it: it only reaches the
 // node when nothing lies over it.
@@ -90,11 +110,16 @@ const mouse = async node => {
   node.scrollIntoView({ block: "nearest" });
   let box = node.getBoundingClientRect();
   let x = box.left + box.width / 2, y = box.top + box.height / 2;
-  for (let type of ["mousedown", "mouseup"]) win.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+  // Zotero 10's engine sends a mouse event through windowUtils, Zotero 11's through the window.
+  for (let type of ["mousedown", "mouseup"]) {
+    if (typeof win.windowUtils.sendMouseEvent == "function") win.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+    else win.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1 }, {});
+  }
   await sleep(30);
 };
 // What a node shows, on one line.
 const shown = node => String(node?.textContent ?? "").replace(/\s+/g, " ").trim();
+// Whether a node is drawn: not set aside, laid out, and of some height.
 const visible = node => !!node && !node.hidden && win.getComputedStyle(node).display !== "none" && node.getBoundingClientRect().height > 0;
 
 // ---- The library ----
@@ -109,6 +134,7 @@ const entry = async (fields, { creators = [], tags = [], collections = [], libra
   await item.saveTx();
   return item;
 };
+// A made-up collection, inside another when parentID is given.
 const collection = async (name, { parentID = null, libraryID = userLibrary } = {}) => {
   let one = new Zotero.Collection();
   one.libraryID = libraryID;
@@ -117,6 +143,7 @@ const collection = async (name, { parentID = null, libraryID = userLibrary } = {
   await one.saveTx();
   return one;
 };
+// The item of the personal library that has this title, in the trash or not.
 const byTitle = title => Zotero.Items.getAll(userLibrary, false, true).then(items => items.find(item => item.getField("title") === title));
 // The card of an entry, by the word on its front.
 const cardOf = front => fc.store?.list().find(card => card.front === front);
@@ -134,6 +161,9 @@ const snapshot = async () => {
 };
 
 // ---- The plugin's own file ----
+// Where the plugin keeps its record, worked out here as the plugin does; the
+// file as an object, or null when there is none; and the names of the files
+// in its folder.
 const statePath = PathUtils.join(Zotero.DataDirectory.dir, "flashcards", "state.json");
 const stateFolder = PathUtils.parent(statePath);
 const readState = async () => {
@@ -169,6 +199,7 @@ const home = async () => {
   fc.showHome();
   await sleep(30);
 };
+// The numbers on the tiles of the home screen, by kind, as they are shown.
 const counts = () => Object.fromEntries(Object.entries(fc.countNodes).map(([kind, nodes]) => [kind, shown(nodes.number)]));
 // The day the plugin believes it is, counted from the real one. The real day is
 // the one on which the first check ran, should midnight pass during a run.
@@ -184,6 +215,9 @@ const answerCard = name => {
 };
 
 // ---- Pictures ----
+// A picture of the whole main window, written as <name>.png into the folder of
+// pictures; nothing when no pictures were asked for. Drawn at twice its size,
+// on white, after a moment for the screen to settle.
 const shot = async name => {
   if (!CAPTURES) return;
   await sleep(250);

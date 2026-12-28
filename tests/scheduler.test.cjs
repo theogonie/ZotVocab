@@ -1,9 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Unit tests of scheduler.js: the day and its change at four in the morning,
+// on the days the clocks change as on the others, the intervals each answer
+// gives to a new, known, late or forgotten card, the bounds of the ease and
+// of the interval, and the mending of a state read from a file.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const S = require("../scheduler.js");
 
 const at = (...parts) => new Date(...parts).getTime();
+// Run a test on the clock of a given place: days are counted in local time,
+// and the clocks do not change on the same days everywhere, nor at all in
+// some places.
+const inZone = (zone, run) => {
+  let own = process.env.TZ;
+  process.env.TZ = zone;
+  try { return run(); }
+  finally {
+    if (own === undefined) delete process.env.TZ;
+    else process.env.TZ = own;
+  }
+};
 
 test("a day begins at four in the morning, local time", () => {
   let evening = S.today(at(2026, 11, 26, 23, 30));
@@ -20,6 +36,53 @@ test("days follow the calendar across a change of clocks and of year", () => {
     let first = S.today(at(year, month, day, 12));
     for (let offset = 1; offset <= 5; offset++) assert.equal(S.today(at(year, month, day + offset, 12)), first + offset);
   }
+});
+
+test("the day changes at four by the clock, also on the two days a year when the clocks change", () => {
+  inZone("Europe/Paris", () => {
+    // In 2027 the clocks go forward on 28 March and back on 31 October; 15 June is a day like the others.
+    for (let [month, day] of [[2, 28], [9, 31], [5, 15]]) {
+      let evening = S.today(at(2027, month, day - 1, 23, 0)), label = `${day}/${month + 1}`;
+      assert.equal(S.today(at(2027, month, day, 0, 30)), evening, label);
+      assert.equal(S.today(at(2027, month, day, 3, 59)), evening, label);
+      assert.equal(S.today(at(2027, month, day, 4, 0)), evening + 1, label);
+      assert.equal(S.today(at(2027, month, day, 4, 59)), evening + 1, label);
+      assert.equal(S.today(at(2027, month, day, 23, 0)), evening + 1, label);
+      assert.equal(S.today(at(2027, month, day + 1, 3, 59)), evening + 1, label);
+    }
+  });
+});
+
+test("but for one hour on each of those two days, every moment of a year keeps the day number it always had", () => {
+  // The day as it was worked out before: four hours of elapsed time were taken
+  // off, which is not four hours by the clock on the days it changes. These
+  // numbers are in the files of those who use the plugin, and must not move.
+  let formerly = now => {
+    let date = new Date(now - 4 * 3600000);
+    return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  };
+  let two = value => String(value).padStart(2, "0");
+  // The moments of 2027, half an hour apart, whose day number is no longer the same.
+  let moved = zone => inZone(zone, () => {
+    let found = [], count = 0;
+    for (let now = at(2027, 0, 1), end = at(2028, 0, 1); now < end; now += 1800000) {
+      count++;
+      if (S.today(now) === formerly(now)) continue;
+      let date = new Date(now);
+      found.push(`${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`);
+    }
+    assert.equal(count, 365 * 48, zone);
+    return found;
+  });
+  // Clocks forward: the hour after four, which used to belong to the day before.
+  // Clocks back: the hour before four, which used to belong to the day after.
+  assert.deepEqual(moved("Europe/Paris"), ["03-28 04:00", "03-28 04:30", "10-31 03:00", "10-31 03:30"]);
+  assert.deepEqual(moved("America/New_York"), ["03-14 04:00", "03-14 04:30", "11-07 03:00", "11-07 03:30"]);
+  // South of the equator the two days come the other way round.
+  assert.deepEqual(moved("Australia/Sydney"), ["04-04 03:00", "04-04 03:30", "10-03 04:00", "10-03 04:30"]);
+  // Where the clocks never change, nothing does.
+  assert.deepEqual(moved("Asia/Tokyo"), []);
+  assert.deepEqual(moved("UTC"), []);
 });
 
 test("a day number gives back its calendar date", () => {

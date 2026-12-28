@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Unit tests of state.js, on files kept in memory: reading and writing the
+// record, files that are not understood or come from a later version, files
+// that cannot be read or put aside and are then left alone, what is unsound
+// inside a file, the count of cards started on a day, answers that come
+// during a write, and a write that fails and is tried again.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const State = require("../state.js");
@@ -78,6 +83,7 @@ test("a file that is not a state file is put aside, never written over", async (
     let state = await new State(PATH, io).load();
     assert.deepEqual([state.cards.size, state.loaded], [0, true], text);
     assert.deepEqual(state.problem, { kind: "corrupt", kept: "/data/flashcards/state.corrupt-20261226-120000.json" }, text);
+    assert.equal(state.readOnly, false, text);
     assert.equal(store.get(state.problem.kept), text);
     assert.equal(store.has(PATH), false);
     assert.equal(log.filter(line => line.startsWith("write")).length, 0);
@@ -97,15 +103,39 @@ test("a file from a newer version is put aside under a name that says so", async
   assert.equal(state.cards.size, 0);
 });
 
-test("a file that cannot be read or moved still lets the session go on", async () => {
-  let { io } = files({ [PATH]: "{}" });
+test("a file that is there but cannot be read is left where it is, and nothing is written during the session", async () => {
+  let text = State.serialize(new Map([["1/ABCD2345", { f: sound }]]));
+  let { io, store, log } = files({ [PATH]: text });
   io.unreadable = true;
   let state = await new State(PATH, io).load();
-  assert.equal(state.problem.kind, "corrupt");
-  let other = files({ [PATH]: "garbage" });
-  other.io.stuck = true;
-  let stuck = await new State(PATH, other.io).load();
-  assert.deepEqual([stuck.problem, stuck.loaded, stuck.cards.size], [{ kind: "corrupt", kept: null }, true, 0]);
+  assert.deepEqual([state.problem.kind, state.problem.kept, state.problem.error.message], ["unreadable", null, "permission denied"]);
+  assert.deepEqual([state.readOnly, state.loaded, state.cards.size], [true, true, 0]);
+  // The session goes on: its answers are kept in memory, and go no further.
+  await state.set("1/BBBB2345", "f", sound);
+  await state.flush();
+  assert.deepEqual(state.get("1/BBBB2345", "f"), sound);
+  assert.equal(state.failure, null);
+  assert.deepEqual(log, ["read " + PATH]);
+  assert.deepEqual([...store.entries()], [[PATH, text]]);
+  // Once the file can be read, a new start finds the record as it was.
+  io.unreadable = false;
+  let again = await new State(PATH, io).load();
+  assert.deepEqual([again.problem, again.readOnly, again.get("1/ABCD2345", "f"), again.get("1/BBBB2345", "f")], [null, false, sound, null]);
+});
+
+test("a file that cannot be put aside is left where it is, and never written over", async () => {
+  for (let [text, kind] of [["garbage", "corrupt"], [JSON.stringify({ format: 2, cards: { "1/ABCD2345": { f: sound } } }), "newer"]]) {
+    let { io, store, log } = files({ [PATH]: text });
+    io.stuck = true;
+    let state = await new State(PATH, io).load();
+    assert.deepEqual([state.problem.kind, state.problem.kept, state.problem.error.message], [kind, null, "cannot move"], kind);
+    assert.deepEqual([state.readOnly, state.loaded, state.cards.size], [true, true, 0], kind);
+    await state.set("1/BBBB2345", "f", sound);
+    await state.flush();
+    assert.deepEqual(state.get("1/BBBB2345", "f"), sound, kind);
+    assert.equal(log.filter(line => line.startsWith("write")).length, 0, kind);
+    assert.deepEqual([...store.entries()], [[PATH, text]], kind);
+  }
 });
 
 test("what is unsound inside a sound file is left out, the rest kept", async () => {
@@ -170,6 +200,25 @@ test("a write that fails is reported, and the next one tries again", async () =>
   await state.set("1/BBBB2345", "f", sound);
   assert.equal(state.failure, null);
   assert.deepEqual(Object.keys(JSON.parse(store.get(PATH)).cards), ["1/AAAA2345", "1/BBBB2345"]);
+});
+
+test("a write that failed is tried again when the record is flushed, as it is when Zotero quits", async () => {
+  let { io, store, log } = files();
+  let writes = () => log.filter(line => line.startsWith("write")).length;
+  let state = await new State(PATH, io).load();
+  io.failing = new Error("disk full");
+  await state.set("1/AAAA2345", "f", sound);
+  assert.deepEqual([state.failure.message, writes()], ["disk full", 1]);
+  // Still failing: one more try, and the flush settles all the same.
+  await state.flush();
+  assert.deepEqual([state.failure.message, writes(), store.has(PATH)], ["disk full", 2, false]);
+  io.failing = null;
+  await state.flush();
+  assert.deepEqual([state.failure, writes()], [null, 3]);
+  assert.deepEqual(Object.keys(JSON.parse(store.get(PATH)).cards), ["1/AAAA2345"]);
+  // Nothing is left to write: nothing is written.
+  await state.flush();
+  assert.equal(writes(), 3);
 });
 
 test("the file is the same whatever the order of the answers", () => {

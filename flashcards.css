@@ -1,14 +1,25 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
+/* How the plugin looks: the button it adds beside Zotero's tab bar, and the
+ * content of its tab, whose elements flashcards.js makes. The sheet is linked
+ * from the main window itself, so every rule is kept to the plugin's own
+ * elements by the zfc- that begins their ids and classes; the one exception
+ * hides Zotero's context pane. Colours come from the variables of Zotero's
+ * theme, which follow the light and dark themes; the value written after each
+ * is what is used should Zotero no longer define it. */
+
 /* ---- Main window ---------------------------------------------------------- */
 
-/* Icons are set from the script: this stylesheet may not link to chrome:// images. */
+/* The button beside the tab bar: its drawing takes the colour of the text around it.
+   Icons are set from the script: this stylesheet may not link to chrome:// images. */
 #zfc-open {
   fill: currentColor;
   -moz-context-properties: fill, fill-opacity;
 }
 
-/* The context pane belongs to reader and note tabs. */
+/* The context pane belongs to reader and note tabs. While this tab is the one in view (the
+   script then sets zfc-active on the window), the pane and its splitter are hidden. Both ids
+   are Zotero's own, and may change with it: the pane would then show beside the tab. */
 :root[zfc-active] #zotero-context-pane,
 :root[zfc-active] #zotero-context-splitter {
   display: none !important;
@@ -16,6 +27,8 @@
 
 /* ---- Tab ------------------------------------------------------------------ */
 
+/* The root of the tab: it fills the tab, stacks the bar, the notice and the screen in view,
+   and names after Zotero's the colours used below. */
 #zfc-root {
   --zfc-accent: var(--color-accent, #4072e5);
   --zfc-accent-text: var(--color-accent-text, #fff);
@@ -44,7 +57,8 @@
   display: none !important;
 }
 
-/* Zotero caps every button of its window at 25 pixels and pulls it by negative margins. */
+/* Every button of the tab starts bare, in the font and colour of what is around it.
+   Zotero caps every button of its window at 25 pixels and pulls it by negative margins. */
 #zfc-root button {
   font: inherit;
   color: inherit;
@@ -55,10 +69,12 @@
   max-height: none;
 }
 
+/* A button that cannot be used is dimmed. */
 #zfc-root button:disabled {
   opacity: .45;
 }
 
+/* Where the keyboard is: a ring in the accent colour around the button, the field or the list. */
 #zfc-root button:focus-visible,
 #zfc-root input:focus-visible,
 .zfc-rows:focus-visible {
@@ -66,6 +82,7 @@
   outline-offset: 1px;
 }
 
+/* The key written on a button: Space, 1 to 4. */
 #zfc-root kbd {
   font: inherit;
   font-size: 11px;
@@ -76,6 +93,7 @@
   background: var(--material-background, #fff);
 }
 
+/* The bar at the top of the tab. */
 .zfc-bar {
   flex: none;
   display: flex;
@@ -86,6 +104,7 @@
   border-bottom: 1px solid var(--zfc-divider);
 }
 
+/* Its two buttons, to the home screen and to the list; the one of the screen in view is marked. */
 .zfc-nav {
   padding: 4px 12px;
   border: 0;
@@ -102,6 +121,7 @@
   font-weight: 600;
 }
 
+/* The notice about the record's file, under the bar: a text, and a button that closes it. */
 .zfc-notice {
   flex: none;
   display: flex;
@@ -116,6 +136,8 @@
   flex: 1;
 }
 
+/* The four screens: each fills what is left of the tab, and only the one the root names in
+   its data-screen attribute is shown. */
 .zfc-screen {
   flex: 1 1 0;
   min-height: 0;
@@ -132,6 +154,7 @@
 
 /* ---- Home and end of session ------------------------------------------------ */
 
+/* The home screen and the summary scroll like a page, their content in a centred column. */
 .zfc-home,
 .zfc-done {
   overflow: auto;
@@ -146,12 +169,14 @@
   gap: 20px;
 }
 
+/* The title of either screen. */
 .zfc-title {
   margin: 0;
   font-size: 22px;
   font-weight: 600;
 }
 
+/* The five tiles of counts on the home screen: in each a number, a label, and a line under them. */
 .zfc-counts {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -189,6 +214,7 @@
   min-height: 14px;
 }
 
+/* The row of buttons under the counts. */
 .zfc-actions {
   display: flex;
   flex-wrap: wrap;
@@ -196,6 +222,7 @@
   gap: 10px;
 }
 
+/* The main button of a screen: start the review, show the answer, go back to the home screen. */
 .zfc-primary {
   padding: 8px 22px;
   border: 0;
@@ -210,6 +237,7 @@
   filter: brightness(1.08);
 }
 
+/* The other buttons, and the buttons of the settings that open a menu. */
 .zfc-secondary,
 .zfc-menu-button {
   padding: 6px 14px;
@@ -223,6 +251,7 @@
   background: var(--zfc-soft);
 }
 
+/* Buttons without a frame: leave, undo, close the notice, show in the library. */
 .zfc-plain {
   padding: 4px 10px;
   border: 0;
@@ -235,12 +264,14 @@
   background: var(--zfc-soft);
 }
 
+/* The line that says what comes next, on the home screen and in the summary. */
 .zfc-status {
   color: var(--zfc-secondary);
   min-height: 18px;
   line-height: 1.5;
 }
 
+/* The box shown when there is no card: a title and a few words of explanation. */
 .zfc-empty {
   padding: 22px 24px;
   border-radius: 10px;
@@ -257,6 +288,7 @@
   line-height: 1.5;
 }
 
+/* The settings at the foot of the home screen: on each line a label, and its control at the end. */
 .zfc-settings {
   display: flex;
   flex-direction: column;
@@ -276,6 +308,7 @@
   color: var(--zfc-secondary);
 }
 
+/* A button that opens a menu: its text is cut when too long, and a small arrow ends it. */
 .zfc-menu-button {
   max-width: 340px;
   overflow: hidden;
@@ -294,6 +327,7 @@
   color: var(--zfc-secondary);
 }
 
+/* The choice of direction: two segments, the chosen one raised. */
 .zfc-segments {
   display: flex;
   padding: 2px;
@@ -314,6 +348,7 @@
   font-weight: 600;
 }
 
+/* The field for the number of new cards a day. */
 .zfc-number {
   width: 56px;
   padding: 5px 8px;
@@ -326,6 +361,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The summary: the line that says how many cards were reviewed, then a tile for each answer. */
 .zfc-done-cards {
   font-size: 15px;
 }
@@ -363,17 +399,20 @@
 .zfc-tally-item[data-answer="good"] { box-shadow: inset 0 -3px 0 var(--zfc-good); }
 .zfc-tally-item[data-answer="easy"] { box-shadow: inset 0 -3px 0 var(--zfc-easy); }
 
+/* The button back to the home screen keeps the width of its text. */
 .zfc-done .zfc-primary {
   align-self: flex-start;
 }
 
 /* ---- Review ----------------------------------------------------------------- */
 
+/* The review screen: one centred column, on a ground a little darker than the card. */
 .zfc-review {
   align-items: center;
   background: var(--zfc-softer);
 }
 
+/* The bar above the card: leave at one end, undo at the other, the progress between them. */
 .zfc-review-bar {
   flex: none;
   width: min(760px, calc(100% - 32px));
@@ -383,6 +422,7 @@
   padding: 12px 0 0;
 }
 
+/* The progress: a text, over a thin bar that fills. */
 .zfc-progress {
   flex: 1;
   min-width: 0;
@@ -412,7 +452,8 @@
   transition: width .15s ease-out;
 }
 
-/* The card takes the height there is, up to that of a sheet: the answers stay where they are from one card to the next. */
+/* The card: a sheet, whose text can be selected.
+   The card takes the height there is, up to that of a sheet: the answers stay where they are from one card to the next. */
 .zfc-card {
   flex: 1 1 0;
   min-height: 0;
@@ -434,10 +475,12 @@
   cursor: default;
 }
 
+/* A card not yet turned shows that a click turns it. */
 .zfc-review:not([data-revealed]) .zfc-card {
   cursor: pointer;
 }
 
+/* The question: a headword, large, in the middle of the card; set as a text to read when it is long. */
 .zfc-question {
   margin: auto 0;
   text-align: center;
@@ -466,10 +509,12 @@
   line-height: 1.55;
 }
 
+/* Once the card is turned, the question moves to the top and the answer comes under it. */
 .zfc-review[data-revealed] .zfc-question {
   margin: 0;
 }
 
+/* The paragraphs of a card's texts: a gap between them, none after the last. */
 .zfc-question p,
 .zfc-answer-text p,
 .zfc-extra p {
@@ -482,6 +527,8 @@
   margin-bottom: 0;
 }
 
+/* The answer, under a line: its text, large when it is the word itself, then the source with
+   the title of the work in italics, then the Extra field in small type. */
 .zfc-answer {
   margin-top: 22px;
   padding-top: 22px;
@@ -518,6 +565,8 @@
   overflow-wrap: anywhere;
 }
 
+/* Under the card: the button that turns it, or the four answers, or the arrows of a browse,
+   and the link to the entry in the library. */
 .zfc-review-foot {
   flex: none;
   width: min(760px, calc(100% - 32px));
@@ -531,6 +580,7 @@
   gap: 8px;
 }
 
+/* The button that turns the card, with its key beside its text. */
 .zfc-reveal {
   display: inline-flex;
   align-items: center;
@@ -538,6 +588,7 @@
   padding: 10px 26px;
 }
 
+/* The four answers side by side: in each a label, a delay and a key, over a line of its own colour. */
 .zfc-answers {
   width: 100%;
   display: grid;
@@ -575,6 +626,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The two arrows of a browse. */
 .zfc-browse-nav {
   display: flex;
   gap: 10px;
@@ -582,6 +634,7 @@
 
 /* ---- List ------------------------------------------------------------------- */
 
+/* The bar of the list: the search field, the filters by state, and the count at the end. */
 .zfc-list-bar {
   flex: none;
   display: flex;
@@ -592,6 +645,7 @@
   border-bottom: 1px solid var(--zfc-divider);
 }
 
+/* The search field. */
 .zfc-query {
   flex: 1 1 200px;
   min-width: 160px;
@@ -604,6 +658,7 @@
   font: inherit;
 }
 
+/* The filters: a pill for each state, the chosen one in the accent colour. */
 .zfc-chips {
   display: flex;
   flex-wrap: wrap;
@@ -626,12 +681,14 @@
   color: var(--zfc-accent-text) !important;
 }
 
+/* How many cards the list holds. */
 .zfc-list-count {
   margin-inline-start: auto;
   color: var(--zfc-secondary);
   font-variant-numeric: tabular-nums;
 }
 
+/* Under the bar: the rows on one side, the card chosen on the other. */
 .zfc-list-body {
   flex: 1 1 0;
   min-height: 0;
@@ -645,6 +702,8 @@
   display: flex;
 }
 
+/* The box that scrolls. The script places each row at its own height, and gives the spacer
+   the height of the whole list. */
 .zfc-rows {
   flex: 1;
   min-width: 0;
@@ -657,6 +716,7 @@
   width: 1px;
 }
 
+/* A row, as high as the script counts it (ROW_HEIGHT); the one chosen is in the accent colour. */
 .zfc-row {
   position: absolute;
   left: 0;
@@ -680,6 +740,8 @@
   color: var(--zfc-accent-text);
 }
 
+/* The four columns of a row: the word, the start of the definition, the state in a pill
+   tinted after it, and the day the card comes back. */
 .zfc-row-front {
   flex: 0 0 26%;
   min-width: 0;
@@ -720,6 +782,7 @@
   white-space: nowrap;
 }
 
+/* On the row chosen, every column takes the colour of the row's text. */
 .zfc-row[data-selected] .zfc-row-back,
 .zfc-row[data-selected] .zfc-row-when {
   color: inherit;
@@ -730,6 +793,7 @@
   background: rgba(255, 255, 255, .22);
 }
 
+/* The words shown in place of the rows when no card matches. */
 .zfc-list-empty {
   position: absolute;
   inset: 0;
@@ -740,6 +804,8 @@
   pointer-events: none;
 }
 
+/* The card chosen in the list, in full, beside the rows; its text can be selected. With no
+   card chosen, a hint sits in its middle. */
 .zfc-detail {
   flex: 2 1 0;
   min-width: 0;
@@ -757,12 +823,14 @@
   justify-content: center;
 }
 
+/* The hint to choose a card, and the one for an entry that has no definition yet. */
 .zfc-detail-pick,
 .zfc-detail-hint {
   color: var(--zfc-secondary);
   line-height: 1.5;
 }
 
+/* The word of the card chosen, and its definition, a little smaller than on a card. */
 .zfc-detail-front {
   font-size: 20px;
   font-weight: 600;

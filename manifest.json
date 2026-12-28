@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "ZotVocab",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Review the dictionary entries of a library as flashcards, with spaced repetition.",
   "icons": {
     "48": "icons/icon-48.png",
@@ -12,7 +12,7 @@
       "id": "flashcards@local.zotero.plugins",
       "update_url": "https://github.com/theochass/ZotVocab/releases/latest/download/updates.json",
       "strict_min_version": "10.0",
-      "strict_max_version": "10.*"
+      "strict_max_version": "11.*"
     }
   }
 }

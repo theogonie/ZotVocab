@@ -170,14 +170,16 @@ same("its height is that of all the rows", fc.spacer.style.height, `${total * Fl
 fc.rowsBox.scrollTop = fc.rowsBox.scrollHeight;
 await until(() => rowFronts().includes(fc.visible.at(-1).front));
 check("scrolled to the end, the last rows are there and the first are gone", rowFronts().includes(fc.visible.at(-1).front) && !rowFronts().includes(fc.visible[0].front) && rows().length < 60);
-let started = Cu.now();
+// The clock of the window: Zotero 11's engine no longer has Cu.now().
+let now = () => win.performance.now();
+let started = now();
 let found = await search("numéro 137");
-check("a search among them answers at once", JSON.stringify(found) === JSON.stringify(["mot 137"]) && Cu.now() - started < 500, JSON.stringify([found, Math.round(Cu.now() - started)]));
+check("a search among them answers at once", JSON.stringify(found) === JSON.stringify(["mot 137"]) && now() - started < 500, JSON.stringify([found, Math.round(now() - started)]));
 await search("");
 fc.showHome();
-started = Cu.now();
+started = now();
 fc.renderHome();
-check("the home screen counts them without delay", Cu.now() - started < 100, String(Math.round(Cu.now() - started)));
+check("the home screen counts them without delay", now() - started < 100, String(Math.round(now() - started)));
 await Zotero.Items.erase(made);
 await until(() => fc.visible.length === total - 400, 20000);
 same("erased in one go, they are all gone", fc.visible.length, total - 400);

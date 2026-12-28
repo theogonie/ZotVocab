@@ -68,8 +68,11 @@ await until(() => !win.matchMedia("(prefers-color-scheme: dark)").matches, 5000)
 
 // ---- A narrow window ----
 let size = [win.outerWidth, win.outerHeight];
+// As narrow as Zotero lets its window be: 640 pixels in Zotero 10, more in Zotero 11, whose window has a least width.
 win.resizeTo(640, 520);
-await until(() => win.innerWidth <= 660);
+await until(() => win.innerWidth <= 660, 1500);
+await sleep(400);
+check("(the window is narrower than it was)", win.innerWidth < size[0] - 50, [size, win.innerWidth]);
 let overflowing = [];
 for (let [name, show] of Object.entries(screens)) {
   show();
@@ -79,7 +82,7 @@ for (let [name, show] of Object.entries(screens)) {
     if (visible(button) && (button.getBoundingClientRect().right > win.innerWidth + 1 || button.getBoundingClientRect().left < -1)) overflowing.push(name + ": " + shown(button));
   }
 }
-same("in a narrow window nothing runs off the side", overflowing, []);
+check("in a narrow window nothing runs off the side", !overflowing.length, { overflowing, window: [win.innerWidth, win.innerHeight], root: [Math.round(fc.root.getBoundingClientRect().left), Math.round(fc.root.getBoundingClientRect().right), fc.root.scrollWidth, fc.root.clientWidth] });
 fc.showHome();
 fc.startReview();
 fc.reveal();

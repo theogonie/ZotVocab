@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Unit tests of deck.js: how an entry becomes a card (title, abstract, source,
+// Extra), what is markup in a text and what is not, the search, the word
+// hidden in its definition, the counts, what a session holds and in what
+// order, and a session's answers, their undoing, the day they are dated with,
+// and the cards that change or go while it runs.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const D = require("../deck.js");
@@ -33,9 +38,19 @@ test("a definition written in the title after a colon goes to the back", () => {
 });
 
 test("a colon that separates nothing is left where it is", () => {
-  for (let title of ["12:30", "mot :", ": sens", "http://exemple.org", "avoir maille à partir", ""]) {
+  for (let title of ["12:30", ": sens", ":", " : ", "http://exemple.org", "avoir maille à partir", ""]) {
     assert.deepEqual(D.splitTitle(title), [title, ""], title);
   }
+});
+
+test("a colon that ends a title, with no definition after it, is not part of the word", () => {
+  for (let title of ["palimpseste :", "palimpseste:", "palimpseste\u00a0:", "palimpseste\u202f: "]) {
+    assert.deepEqual(D.splitTitle(title), ["palimpseste", ""], JSON.stringify(title));
+  }
+  let card = D.card(entry({ title: "palimpseste :", abstract: "Parchemin gratté puis écrit de nouveau." }));
+  assert.deepEqual([card.front, card.back, card.complete], ["palimpseste", "Parchemin gratté puis écrit de nouveau.", true]);
+  // The definition keeps its own colons, wherever they are.
+  assert.deepEqual(D.splitTitle("mot : sens :"), ["mot", "sens :"]);
 });
 
 test("with both a colon and an abstract, the word alone is asked and both parts answer", () => {
@@ -64,6 +79,21 @@ test("an abstract written in HTML is read as text", () => {
   assert.equal(D.plain("Avant<script>alert(1)</script> après <b>gras</b> &laquo;&nbsp;x&nbsp;&raquo; &inconnu; &Eacute;"), "Avant après gras «\u00a0x\u00a0» &inconnu; É");
   // A sign of comparison is not markup.
   assert.equal(D.plain("a < b et c > d"), "a < b et c > d");
+});
+
+test("signs of comparison, and the words between them, are not taken for markup", () => {
+  for (let text of ["si a <b et c> d, alors a<d", "x <y> z", "a < b > c", "pour tout <x> de E", "1 <2> 3", "<nom@exemple.org>", "<http://exemple.org>", "<mailto:nom@exemple.org>"]) {
+    assert.equal(D.plain(text), text, text);
+    assert.equal(D.line(text), text, text);
+  }
+  // Also inside a text that does hold markup.
+  assert.equal(D.plain("<p>pour tout <x> de E, a < b > c</p><p>et <b>ainsi</b> de suite</p>"), "pour tout <x> de E, a < b > c\n\net ainsi de suite");
+  assert.equal(D.line("<i>x</i> <y> z"), "x <y> z");
+  let card = D.card(entry({ title: "x <y> z", abstract: "si a <b et c> d, alors a<d" }));
+  assert.deepEqual([card.front, card.back], ["x <y> z", "si a <b et c> d, alors a<d"]);
+  // Real tags go whatever they carry, those of other formats too, and comments with what they hold.
+  assert.equal(D.plain("<jats:p>Un <jats:italic>mot</jats:italic> rare.</jats:p>"), "Un mot rare.");
+  assert.equal(D.plain("<div class=\"x\" id='y' lang=fr>un</div><a href=\"http://exemple.org/?a=1&amp;b=2\">deux</a><!-- rien --><hr/><BR>trois"), "un\n\ndeux\ntrois");
 });
 
 test("a title loses the markup Zotero allows in it", () => {
@@ -146,10 +176,11 @@ test("a session holds what is being learned, what is due, then new cards up to t
   assert.deepEqual(keys(50), ["LRN1", "DUE2", "DUE1", "NEWA", "NEWB", "NEWC"]);
 });
 
-// A session over cards a, b, c…, with the states it saves kept in a map.
+// A session over cards a, b, c…, with the states it saves kept in a map, and
+// a calendar whose day the test can move.
 const session = (names, today = 100, initial = []) => {
   let cards = names.map((name, index) => D.card(entry({ id: index + 1, key: name.toUpperCase(), title: name, abstract: "sens de " + name })));
-  let states = new Map(initial), saved = [];
+  let states = new Map(initial), saved = [], calendar = { day: today };
   let run = new D.Session(cards, {
     states: ref => states.get(ref) || null,
     save: (ref, state) => {
@@ -157,9 +188,9 @@ const session = (names, today = 100, initial = []) => {
       if (state) states.set(ref, state);
       else states.delete(ref);
     },
-    today
+    today: () => calendar.day
   });
-  return { run, states, saved, cards };
+  return { run, states, saved, cards, calendar };
 };
 const queue = run => run.queue.map(card => card.front).join("");
 
@@ -275,4 +306,18 @@ test("the day of a session decides the dates it gives", () => {
   let { run, states } = session(["a"], 2500);
   run.answer("good");
   assert.deepEqual([states.get("1/A").due, states.get("1/A").first, S.status(states.get("1/A"), 2501), S.status(states.get("1/A"), 2502)], [2502, 2500, "known", "due"]);
+});
+
+test("a session that goes on past the change of day dates each answer with the day it is given", () => {
+  let known = { interval: 10, ease: 2.5, due: 2500, reps: 3, lapses: 0, first: 2400, last: 2490 };
+  let { run, states, calendar } = session(["a", "b", "c"], 2500, [["1/C", known]]);
+  run.answer("good");
+  assert.deepEqual([states.get("1/A").first, states.get("1/A").last, states.get("1/A").due], [2500, 2500, 2502]);
+  // Four in the morning has passed.
+  calendar.day = 2501;
+  run.answer("good");
+  assert.deepEqual([states.get("1/B").first, states.get("1/B").last, states.get("1/B").due], [2501, 2501, 2503]);
+  // A card that was due the day before is now a day late, and what the buttons announce says so.
+  assert.deepEqual(run.preview(), S.preview(known, 2501));
+  assert.deepEqual(run.answer("good"), S.answer(known, "good", 2501));
 });

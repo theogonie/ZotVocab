@@ -1,23 +1,49 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* One controller per Zotero main window: a "Review" tab that shows the
  * dictionary entries of a library as flashcards. The library is only read;
- * what each card has been through is kept in a file of the plugin's own. */
+ * what each card has been through is kept in a file of the plugin's own.
+ *
+ * bootstrap.js makes the controller and calls its init() and destroy(). The
+ * controller adds a button, a menu entry and a shortcut to the window, opens
+ * the tab and draws its four screens: the home screen, the review, the
+ * summary at the end of a session and the list of cards. The cards come from
+ * a FlashcardsStore (store.js); sessions and the texts of cards from
+ * FlashcardsDeck (deck.js); days and delays from FlashcardsScheduler
+ * (scheduler.js); the record of reviews from a FlashcardsState (state.js);
+ * the words of the interface from FlashcardsStrings (strings.js).
+ *
+ * Much of this file leans on parts of Zotero that plugins are promised
+ * nothing about: the Zotero_Tabs object of the main window, the ids of some
+ * of its elements, its notifier. Each such place says so. */
 var Flashcards = class Flashcards {
   // Zotero_Tabs splits tab types on "-", so the type must not contain one.
   static TAB_TYPE = "flashcards";
+  // The height of a row of the list, in pixels. The stylesheet gives .zfc-row
+  // the same.
   static ROW_HEIGHT = 34;
+  // New cards a day: the least, the most, and what is taken when the setting
+  // cannot be read as a number. prefs.js gives the same default.
   static DAILY_NEW = { min: 0, max: 500, fallback: 20 };
+  // What a card of the list can be, in the order of the filter buttons.
   static STATUSES = ["due", "new", "learning", "known", "incomplete"];
   // The record of reviews, shared by the windows and read once.
-  static shared = { state: null, loading: null };
-  // The time it is, for the checks to move.
+  // state: the FlashcardsState, once it is read. loading: the promise of its
+  // reading, which every window waits for. told: the troubles of the record
+  // whose notice the user has closed; they stay in the record itself, and
+  // only their notice is not shown again.
+  static shared = { state: null, loading: null, told: new Set() };
+  // The time it is, for the checks to move: a function that gives a time in
+  // milliseconds in place of the real clock. Nothing else sets it.
   static clock = null;
 
+  // Where the record is kept: flashcards/state.json in Zotero's data
+  // directory, beside the library's database and never in it.
   static statePath() {
     return PathUtils.join(Zotero.DataDirectory.dir, "flashcards", "state.json");
   }
 
-  // How the record's file is reached.
+  // How the record's file is reached: the read, write, move and stamp that
+  // FlashcardsState asks for, on Gecko's IOUtils.
   static io() {
     // The folder is made once; were it to go away under a running Zotero, it is made again.
     let folder = null;
@@ -27,13 +53,25 @@ var Flashcards = class Flashcards {
       await IOUtils.writeUTF8(path, text, { tmpPath: path + ".tmp" });
     };
     return {
+      // The text of the file, or null when there is none. Any other failure is
+      // thrown: the file is there, and the record must not take it for lost.
       async read(path) {
         try { return await IOUtils.readUTF8(path); }
         catch (error) {
+          // No file is no error: nothing was answered yet.
           if (error?.name === "NotFoundError") return null;
+          // The name of that failure is Gecko's and may change: whatever it is
+          // called, a file that is not there is no file. When that cannot be
+          // told either, the file is taken to be there.
+          let there = true;
+          try { there = await IOUtils.exists(path); }
+          catch {}
+          if (!there) return null;
           throw error;
         }
       },
+      // Replace the file. A write that fails is tried once more, the folder made
+      // again; a second failure is thrown.
       async write(path, text) {
         try { await put(path, text); }
         catch {
@@ -41,7 +79,10 @@ var Flashcards = class Flashcards {
           await put(path, text);
         }
       },
+      // A file already put aside under the same name is never replaced.
       move: (from, to) => IOUtils.move(from, to, { noOverwrite: true }),
+      // The date and the time to the second, in digits, for the name of a file
+      // put aside.
       stamp() {
         let now = new Date(), two = value => String(value).padStart(2, "0");
         return `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
@@ -49,19 +90,35 @@ var Flashcards = class Flashcards {
     };
   }
 
+  // Read the record, once for all the windows: the first call starts the
+  // reading, and every call gets the same promise. Trouble with the file is
+  // logged here; each tab tells its user. A reading that could not even be
+  // tried (no data directory, say) rejects, and is not kept: the next call
+  // starts again.
   static loadState() {
     let shared = Flashcards.shared;
     shared.loading ??= (async () => {
       let state = new FlashcardsState(Flashcards.statePath(), Flashcards.io());
       await state.load();
-      if (state.problem) Zotero.logError(new Error(`ZotVocab: the record of reviews could not be read (${state.problem.kind}); kept as ${state.problem.kept}`));
+      if (state.problem) {
+        let { kind, kept, error } = state.problem;
+        Zotero.logError(new Error(`ZotVocab: the record of reviews could not be read (${kind}); `
+          + (kept ? `kept as ${kept}` : `left where it is, and nothing is written until Zotero is restarted: ${error?.message || error}`)));
+      }
       shared.state = state;
       return state;
-    })();
+    })().catch(error => {
+      shared.loading = null;
+      throw error;
+    });
     return shared.loading;
   }
 
   // What this version of Zotero lacks of what the plugin needs, by name.
+  // Returns the names; an empty list when all is there. Only what the plugin
+  // cannot start without is looked for: the tabs of the main window and the
+  // toolbar beside them, the notifier, the database, and the type of item.
+  // The rest is tested where it is used.
   static missing(window) {
     let tabs = window.Zotero_Tabs, lacking = [];
     let need = (name, ok) => {
@@ -75,20 +132,30 @@ var Flashcards = class Flashcards {
     return lacking;
   }
 
+  // window: a main window of Zotero. rootURI: where the plugin's files are.
+  // version: the plugin's, which goes into the address of its stylesheet.
+  // Nothing is added to the window before init().
   constructor(window, rootURI, version) {
     this.window = window;
     this.doc = window.document;
     this.rootURI = rootURI;
     this.version = version;
+    // dead: destroy() was called. chrome: what init() adds to the window
+    // itself, for destroy() to take out. tab: { id, container } while the tab is
+    // open.
     this.dead = false;
     this.chrome = [];
     this.tab = null;
+    // The interface speaks Zotero's language when the plugin has it, English
+    // otherwise, and sorts words as that language does.
     let language = String(Zotero.locale || "en").slice(0, 2).toLowerCase();
     this.strings = FlashcardsStrings[language] || FlashcardsStrings.en;
     try { this.collator = new Intl.Collator(Zotero.locale, { numeric: true, sensitivity: "base" }); }
     catch { this.collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }); }
   }
 
+  // The plugin's settings, read here and written below. Zotero keeps them
+  // under extensions.zotero.flashcards. and prefs.js gives their defaults.
   getPref(name) {
     return Zotero.Prefs.get("flashcards." + name);
   }
@@ -98,12 +165,18 @@ var Flashcards = class Flashcards {
   }
 
   // A text of the interface. With a count n, the text for one is used when there is one.
+  // key: its name in strings.js. values: what fills the blanks written {name}
+  // in the text. A text missing in the language in use is taken from English;
+  // one missing there too shows as its name.
   t(key, values = {}) {
     if (values.n === 1 && (this.strings[key + "One"] ?? FlashcardsStrings.en[key + "One"])) key += "One";
     let text = this.strings[key] ?? FlashcardsStrings.en[key] ?? key;
     return text.replace(/\{(\w+)\}/g, (match, name) => (name in values ? String(values[name]) : match));
   }
 
+  // An HTML element. Among the attributes, "text" is its text; the others are
+  // set as they are. The main window is not an HTML page: the element has to be
+  // made in the HTML namespace.
   el(tag, attributes = {}, children = []) {
     let node = this.doc.createElementNS("http://www.w3.org/1999/xhtml", tag);
     for (let [name, value] of Object.entries(attributes)) {
@@ -114,33 +187,49 @@ var Flashcards = class Flashcards {
     return node;
   }
 
+  // An element of the kind Zotero's own interface is made of (XUL), for what
+  // HTML does not have there: menus, keys, toolbar buttons.
   xul(tag, attributes = {}) {
     let node = this.doc.createXULElement(tag);
     for (let [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
     return node;
   }
 
+  // The time it is, in milliseconds: the real one, unless a check has set the
+  // clock.
   now() {
     return Flashcards.clock ? Flashcards.clock() : Date.now();
   }
 
+  // The number of the day it is, which changes at four in the morning.
   today() {
     return FlashcardsScheduler.today(this.now());
   }
 
   // ---- Main window integration -------------------------------------------
 
+  // Add to the window what opens the tab (stylesheet, shortcut, button beside
+  // the tab bar, entry of the Tools menu), tell Zotero_Tabs how to treat a tab
+  // of this type, listen to what the tab depends on, and open the tab again if
+  // it was open when Zotero or the plugin last stopped. Throws when the window
+  // has no tabs; bootstrap.js then calls destroy() to undo what was done.
   init() {
     let doc = this.doc, tabs = this.window.Zotero_Tabs;
+    // Zotero_Tabs and the id of the toolbar are Zotero's own, and may change
+    // with it: missing() has looked for both before this is called.
     let toolbar = doc.getElementById("zotero-tabs-toolbar");
     if (!tabs || !toolbar) throw new Error("ZotVocab: main window tabs unavailable");
     let type = Flashcards.TAB_TYPE;
 
+    // The stylesheet is linked from the window itself: the content of a tab is
+    // part of the window's document.
     // A release-specific URL: Gecko keeps a stylesheet cached across updates.
     let style = this.el("link", { rel: "stylesheet", href: this.rootURI + "flashcards.css?v=" + encodeURIComponent(this.version) });
     doc.documentElement.append(style);
     this.chrome.push(style);
 
+    // The shortcut is a <key> of the window, put beside Zotero's own keys
+    // ("mainKeyset") when they are found. A menu entry can then show it.
     let { letter, label } = this.shortcut();
     let keyset = this.keyset = this.xul("keyset", { id: "zfc-keyset" });
     // A <key> only fires with an oncommand attribute present.
@@ -150,6 +239,10 @@ var Flashcards = class Flashcards {
     (doc.getElementById("mainKeyset")?.parentNode || doc.documentElement).append(keyset);
     this.chrome.push(keyset);
 
+    // The button goes first in the toolbar that ends the tab bar, with the
+    // class Zotero gives its own toolbar buttons. Its icon is one of Zotero's
+    // drawings, named by its address: were Zotero to move it, the button would
+    // show without an icon.
     let button = this.button = this.xul("toolbarbutton", {
       id: "zfc-open", class: "zotero-tb-button", tabindex: "-1", image: "chrome://zotero/skin/16/universal/duplicate.svg",
       tooltiptext: `${this.t("openTooltip")} (${label})`, "aria-label": this.t("open")
@@ -158,6 +251,9 @@ var Flashcards = class Flashcards {
     toolbar.insertBefore(button, toolbar.firstChild);
     this.chrome.push(button);
 
+    // The entry goes at the top of the Tools menu, found by the id Zotero gives
+    // it. Without that menu there is no entry; the button and the shortcut
+    // remain.
     let popup = doc.getElementById("menu_ToolsPopup");
     if (popup) {
       let item = this.xul("menuitem", { id: "zfc-menu-open", label: this.t("open"), key: "zfc-key-open" });
@@ -166,6 +262,9 @@ var Flashcards = class Flashcards {
       this.chrome.push(item);
     }
 
+    // Zotero_Tabs looks these up by the type of a tab: two for putting the
+    // keyboard in the tab, one for bringing it back from a saved session, one
+    // for its title.
     this.hooks = {
       refocus: async () => this.focus(),
       focusFirst: async () => this.focus(),
@@ -173,6 +272,8 @@ var Flashcards = class Flashcards {
       restoreState: async () => ({ itemID: null }),
       getTitle: async () => this.t("tabTitle")
     };
+    // tabHooks is Zotero's own business, with no promise that it stays: when it
+    // is not there, nothing is registered.
     if (tabs.tabHooks) {
       for (let [name, hook] of Object.entries(this.hooks)) (tabs.tabHooks[name] ||= {})[type] = hook;
     }
@@ -180,6 +281,7 @@ var Flashcards = class Flashcards {
     // Keep this tab out of Zotero's saved session: restoring a session that
     // names a tab type whose plugin is disabled or removed fails, and takes
     // the tabs after it down with it. The plugin reopens its own tab instead.
+    // getState is replaced on the object itself; destroy() puts Zotero's back.
     let original = tabs.getState;
     let filtered = function () {
       return original.apply(this, arguments).filter(tab => tab.type !== type);
@@ -187,13 +289,21 @@ var Flashcards = class Flashcards {
     tabs.getState = filtered;
     this.statePatch = { original, filtered };
 
+    // Zotero's notifier tells of any tab added, selected or closed, in any
+    // window, and of collections and group libraries added, renamed or
+    // deleted. The ids returned are what destroy() unregisters with.
     this.tabObserverID = Zotero.Notifier.registerObserver({ notify: () => this.onTabEvent() }, ["tab"], "flashcardsTabs");
     this.scopeObserverID = Zotero.Notifier.registerObserver({ notify: () => this.onScopeEvent() }, ["collection", "group"], "flashcardsScope");
+    // The shortcut can be changed in Zotero's settings editor while Zotero runs.
+    // What registerObserver returns is what unregisters it.
     this.prefObserver = Zotero.Prefs.registerObserver("flashcards.shortcutKey", () => this.onShortcutChange());
     // Zotero restores its own tabs; the plugin restores its own.
     if (this.getPref("tabOpen")) this.open({ select: !!this.getPref("tabActive") });
   }
 
+  // Undo init(): close the tab, stop listening, and take out of the window
+  // what was added to it. Called by bootstrap.js when the plugin stops, when
+  // init() failed, and when the window closes. Safe to call twice.
   // windowClosing: the main window is going away, so leave it as it is.
   destroy(windowClosing = false) {
     if (this.dead) return;
@@ -204,6 +314,8 @@ var Flashcards = class Flashcards {
         // Closed by the plugin being disabled or updated, not by the user:
         // remember that the tab was open.
         this.keepOpenPref = true;
+        // Zotero_Tabs calls onTabClosed() as it closes the tab, and that is
+        // where the tab is let go of.
         try { tabs.close(this.tab.id); }
         catch (error) {
           Zotero.logError(error);
@@ -211,28 +323,39 @@ var Flashcards = class Flashcards {
         }
       }
     }
+    // From here on, whatever was still waiting does nothing.
     this.dead = true;
     Zotero.Notifier.unregisterObserver(this.tabObserverID);
     Zotero.Notifier.unregisterObserver(this.scopeObserverID);
     if (this.prefObserver) Zotero.Prefs.unregisterObserver(this.prefObserver);
     this.prefObserver = null;
+    // A window that closes takes its content with it.
     if (windowClosing) return;
+    // Only the hooks this controller registered are removed, in case others
+    // have been put in their place since.
     if (tabs?.tabHooks) {
       for (let [name, hook] of Object.entries(this.hooks || {})) {
         if (tabs.tabHooks[name]?.[Flashcards.TAB_TYPE] === hook) delete tabs.tabHooks[name][Flashcards.TAB_TYPE];
       }
     }
+    // Zotero's getState comes back, unless something else has replaced it since:
+    // putting the old one back would then undo that other change too, and the
+    // filter is left where it is, where it does no harm.
     if (this.statePatch && tabs.getState === this.statePatch.filtered) tabs.getState = this.statePatch.original;
     for (let node of this.chrome) node.remove();
     this.chrome = [];
     this.doc.documentElement.removeAttribute("zfc-active");
   }
 
+  // The letter of the shortcut, from the settings, and the shortcut as a
+  // tooltip writes it. Only the first character of the setting counts; M when
+  // there is none.
   shortcut() {
     let letter = String(this.getPref("shortcutKey") || "M").trim().slice(0, 1).toUpperCase() || "M";
     return { letter, label: Zotero.isMac ? "⇧⌘" + letter : "Ctrl+Shift+" + letter };
   }
 
+  // Called by Zotero when the setting of the shortcut changes.
   onShortcutChange() {
     if (this.dead) return;
     let { letter, label } = this.shortcut();
@@ -246,12 +369,16 @@ var Flashcards = class Flashcards {
   }
 
   // A tab was added, selected or closed somewhere.
+  // Called by Zotero's notifier for the tabs of every window, not only for
+  // this one's.
   onTabEvent() {
     if (this.dead) return;
     let was = this.doc.documentElement.hasAttribute("zfc-active");
     this.syncActive();
     if (!this.tab) return;
     let active = this.doc.documentElement.hasAttribute("zfc-active");
+    // Kept in the settings, so that the tab comes back selected, or behind,
+    // when the plugin next reopens it.
     if (this.getPref("tabActive") !== active) this.setPref("tabActive", active);
     // Back on the tab: the day may have changed, and another window may have answered cards.
     if (active && !was && this.ready && this.screen === "home") this.renderHome();
@@ -259,6 +386,7 @@ var Flashcards = class Flashcards {
 
   // A collection or a group library was added, renamed or deleted: what can be
   // chosen has changed, and what was chosen may be gone.
+  // Called by Zotero's notifier.
   onScopeEvent() {
     if (this.dead || !this.tab || !this.ready) return;
     if (!this.libraries().some(library => library.libraryID === this.libraryID)) this.setLibrary(Zotero.Libraries.userLibraryID);
@@ -267,12 +395,18 @@ var Flashcards = class Flashcards {
 
   // The context pane belongs to reader and note tabs; a stylesheet rule keyed
   // on this attribute keeps it away while this tab is the selected one.
+  // The attribute, zfc-active, is set on the root of the window. selectedID is
+  // how Zotero_Tabs names the tab in view.
   syncActive() {
     if (this.dead) return;
     let active = !!this.tab && this.window.Zotero_Tabs.selectedID === this.tab.id;
     this.doc.documentElement.toggleAttribute("zfc-active", active);
   }
 
+  // Open the tab, or bring it forward when it is open already. select: false
+  // to open it behind the tab in view, as when the plugin reopens it at
+  // startup. A failure is logged, not thrown: this is called from the button,
+  // the menu and the shortcut.
   open({ select = true } = {}) {
     if (this.dead) return;
     try {
@@ -287,10 +421,24 @@ var Flashcards = class Flashcards {
 
   // ---- Tab ------------------------------------------------------------------
 
+  // Make the tab and fill it. Zotero_Tabs.add() gives back the element the
+  // content goes into, and calls onClose when the tab is closed, by the user,
+  // by Zotero or by the plugin. Then the settings are read and the library
+  // chosen is loaded.
   createTab(select) {
+    // Zotero_Tabs finds a tab by its id, which no other tab may have.
     let id = "zfc-tab-" + Zotero.Utilities.randomString(8);
     this.tab = { id, container: null };
+    // What a tab starts from. ready: the cards and the record are both read.
+    // screen: "home", "review", "done" or "list". session: the review under
+    // way; browse: the run through the cards without grading; one of the two
+    // at most. revealed: the card in hand is turned. visible: the cards the
+    // collection and the tag let through. rows, results, selectedID, queryText
+    // and filter belong to the list. keepOpenPref: the tab is being closed by
+    // the plugin, not by the user. failed: why the cards or the record could
+    // not be read, when they could not.
     this.ready = false;
+    this.failed = null;
     this.screen = "home";
     this.session = null;
     this.browse = null;
@@ -304,6 +452,7 @@ var Flashcards = class Flashcards {
     this.keepOpenPref = false;
     let tab = this.tab;
     try {
+      // data.icon names the type of item whose icon Zotero draws on the tab.
       let { container } = this.window.Zotero_Tabs.add({
         id, type: Flashcards.TAB_TYPE, title: this.t("tabTitle"), data: { icon: "dictionaryEntry" }, select,
         onClose: () => this.onTabClosed(tab)
@@ -318,7 +467,10 @@ var Flashcards = class Flashcards {
       catch {}
       throw error;
     }
+    // From now on the plugin reopens the tab by itself.
     this.setPref("tabOpen", true);
+    // The settings as they were left. One that cannot be used gives way to its
+    // default: a direction that is not one, a library that is gone or is a feed.
     let direction = this.getPref("direction");
     this.direction = direction === "back" ? "back" : "front";
     this.dailyNew = this.clampDaily(this.getPref("dailyNew"));
@@ -330,6 +482,9 @@ var Flashcards = class Flashcards {
     this.syncActive();
   }
 
+  // Called by Zotero_Tabs when the tab is closed, whoever closed it.
+  // tab: the one this call was set up for. A call about an older tab, after
+  // another was opened, is ignored.
   onTabClosed(tab) {
     if (this.tab !== tab) return;
     this.teardownTab();
@@ -342,6 +497,9 @@ var Flashcards = class Flashcards {
     }, 0);
   }
 
+  // Let go of what the tab held: the drawing that was asked for, the watch on
+  // the list's size, the store and its listener. The elements went with the
+  // tab. The record of reviews stays: it belongs to all the windows.
   teardownTab() {
     if (!this.tab) return;
     this.window.cancelAnimationFrame(this.frame);
@@ -362,30 +520,50 @@ var Flashcards = class Flashcards {
 
   // ---- What is reviewed ---------------------------------------------------------
 
+  // The libraries cards can come from: the personal one and the groups, not
+  // the feeds.
   libraries() {
     return Zotero.Libraries.getAll().filter(library => library.libraryType !== "feed");
   }
 
+  // The letter under which the record keeps the direction in use.
   get side() {
     return FlashcardsDeck.SIDE[this.direction];
   }
 
+  // The record of reviews, or null while it is still being read.
   get record() {
     return Flashcards.shared.state;
   }
 
+  // The state of a card in the direction in use, or null when it was never
+  // answered that way.
   stateOf(ref) {
     return this.record?.get(ref, this.side) || null;
   }
 
+  // A number of new cards a day within its bounds, from whatever was typed or
+  // kept in the settings; the default when it is not a number.
+  // What was typed counts when it is a number written in digits: an empty
+  // field is not nought, nor "1e2" a hundred.
   clampDaily(value) {
     let { min, max, fallback } = Flashcards.DAILY_NEW;
-    value = Number(value);
-    return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value))) : fallback;
+    if (typeof value === "string") value = /^\s*[+-]?\d+(\.\d+)?\s*$/.test(value) ? Number(value) : NaN;
+    return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value))) : fallback;
   }
 
   // Read the entries of a library, and the record of reviews the first time.
+  // Whatever was under way in the tab is dropped, and the home screen is shown
+  // without counts until both are read. keepFilters: true to keep the
+  // collection and the tag, as when the tab opens on the library it was left
+  // on. Returns a promise that settles once the tab is ready, or once the
+  // reading has failed and been logged; it never rejects. A reading that
+  // failed is said on the home screen, and tried again by the next call: when
+  // the tab is opened again, or the library chosen again.
   setLibrary(libraryID, { keepFilters = false } = {}) {
+    // The library already in view, chosen again in its menu: nothing is to be
+    // read again, and the collection and the tag stay as they are.
+    if (this.store && libraryID === this.libraryID && !this.failed) return this.loading;
     this.libraryID = libraryID;
     this.setPref("libraryID", libraryID);
     if (!keepFilters) {
@@ -397,21 +575,35 @@ var Flashcards = class Flashcards {
     }
     this.store?.destroy();
     this.ready = false;
+    this.failed = null;
     this.session = null;
     this.browse = null;
     this.show("home");
+    // The store of the library left has stopped listening above; this one
+    // listens from now on, and reads when asked.
     let store = this.store = new FlashcardsStore(libraryID, change => this.onStoreChange(change));
     this.loading = Promise.all([store.load(), Flashcards.loadState()]).then(() => {
+      // Another library was chosen meanwhile, or the tab was closed.
       if (this.store !== store || !this.tab) return;
       this.ready = true;
       this.refilter();
       this.renderHome();
-    }).catch(error => Zotero.logError(error));
+    }).catch(error => {
+      Zotero.logError(error);
+      if (this.store !== store || !this.tab) return;
+      // The home screen says so, in place of a reading that would never end.
+      this.ready = false;
+      this.failed = error;
+      try { this.renderHome(); }
+      catch (again) { Zotero.logError(again); }
+    });
     this.renderHome();
     return this.loading;
   }
 
   // The collection chosen and those inside it, or null for the whole library.
+  // Returns a Set of collection ids. A collection that is gone, in the trash
+  // or of another library is forgotten, in the settings too.
   collectionScope() {
     if (!this.collectionID) return null;
     let collection = null;
@@ -423,12 +615,15 @@ var Flashcards = class Flashcards {
       return null;
     }
     let inside = [];
+    // getDescendents is the name Zotero gives this method, spelt so.
     try { inside = collection.getDescendents(false, "collection").map(child => child.id); }
     catch (error) { Zotero.logError(error); }
     return new Set([collection.id, ...inside]);
   }
 
   // The cards the collection and the tag chosen let through.
+  // Sets this.visible, in the alphabetical order of Zotero's language; this is
+  // the order of the list and of a browse.
   refilter() {
     let scope = this.collectionScope(), tag = this.tag;
     this.visible = (this.store?.list() || []).filter(card =>
@@ -436,6 +631,8 @@ var Flashcards = class Flashcards {
     this.visible.sort((a, b) => this.collator.compare(a.front, b.front) || a.id - b.id);
   }
 
+  // The four setters behind the controls of the home screen: each keeps the
+  // choice in the settings and draws again what depends on it.
   setCollection(id) {
     this.collectionID = Number(id) || 0;
     this.setPref("collectionID", this.collectionID);
@@ -469,10 +666,13 @@ var Flashcards = class Flashcards {
   }
 
   // How many new cards may still be started today.
+  // The limit is for a library and a direction, whatever collection or tag
+  // is chosen.
   allowance() {
     return Math.max(0, this.dailyNew - (this.record?.introduced(this.libraryID, this.side, this.today()) || 0));
   }
 
+  // How many of the cards let through are in each state today.
   counts() {
     return FlashcardsDeck.counts(this.visible, ref => this.stateOf(ref), this.today());
   }
@@ -498,10 +698,16 @@ var Flashcards = class Flashcards {
   }
 
   // The library changed under the tab.
+  // Called by the store after each reading. change: { reset, changed,
+  // removed }, as store.js describes it. A session or a browse under way
+  // follows: a card that changed is shown as it is now, one that is gone or
+  // no longer complete leaves.
   onStoreChange(change) {
     if (!this.tab || !this.ready) return;
     this.refilter();
     if (!change.reset) {
+      // What each card read again is now, by its name in the record: null
+      // when it is gone.
       let now = new Map(change.changed.map(card => [card.ref, card]));
       for (let card of change.removed) now.set(card.ref, null);
       if (this.session) {
@@ -537,15 +743,21 @@ var Flashcards = class Flashcards {
 
   // ---- Building the tab ---------------------------------------------------------
 
+  // Make the content of the tab: the bar that leads to the home screen and to
+  // the list, the notice about the record's file, and the four screens. The
+  // stylesheet shows one screen at a time, by the data-screen attribute of
+  // the root.
   build() {
     let root = this.root = this.el("div", { id: "zfc-root", "data-screen": "home", tabindex: "-1" });
     this.navHome = this.el("button", { class: "zfc-nav", type: "button", "data-screen": "home", text: this.t("navHome") });
     this.navList = this.el("button", { class: "zfc-nav", type: "button", "data-screen": "list", text: this.t("navList") });
     let bar = this.el("div", { class: "zfc-bar" }, [this.navHome, this.navList]);
     this.noticeText = this.el("span", { class: "zfc-notice-text" });
-    let dismiss = this.el("button", { class: "zfc-plain", type: "button", text: this.t("dismiss") });
+    let dismiss = this.noticeDismiss = this.el("button", { class: "zfc-plain", type: "button", text: this.t("dismiss") });
     this.notice = this.el("div", { class: "zfc-notice", role: "alert" }, [this.noticeText, dismiss]);
     this.notice.hidden = true;
+    // The menus are Zotero's own kind (XUL), and sit in a popupset beside the
+    // HTML of the tab.
     this.popups = this.xul("popupset");
     root.append(bar, this.notice, this.buildHome(), this.buildReview(), this.buildDone(), this.buildList());
     this.tab.container.append(root, this.popups);
@@ -553,13 +765,20 @@ var Flashcards = class Flashcards {
     this.navHome.addEventListener("click", () => this.showHome());
     this.navList.addEventListener("click", () => this.showList());
     dismiss.addEventListener("click", () => this.dismissNotice());
+    // Keys are taken on their way down to whatever has the keyboard, so that
+    // the tab's shortcuts work wherever it is in the tab.
     root.addEventListener("keydown", event => this.onKey(event), true);
+    // The list only holds the rows in view: when its height changes, others
+    // may have to be drawn.
     this.resizeObserver = new this.window.ResizeObserver(() => this.scheduleRows());
     this.resizeObserver.observe(this.rowsBox);
   }
 
   // A button that opens a menu of choices, filled each time it opens with
   // [value, label, chosen] entries; pick(value) is called with the choice.
+  // name: goes into the ids of the menu and of its entries. entries(): the
+  // choices, where a value of null stands for a separator. Returns the button;
+  // the menu itself goes into the popupset of the tab.
   menuButton(name, entries, pick) {
     let button = this.el("button", { class: "zfc-menu-button", type: "button", "data-menu": name, "aria-haspopup": "menu" });
     let popup = this.xul("menupopup", { id: "zfc-menu-" + name });
@@ -572,6 +791,7 @@ var Flashcards = class Flashcards {
           continue;
         }
         let item = this.xul("menuitem", { type: "radio", name: "zfc-" + name, label });
+        // The value is kept on the entry itself: two choices may have one label.
         item._value = value;
         if (chosen) item.setAttribute("checked", "true");
         popup.append(item);
@@ -583,6 +803,10 @@ var Flashcards = class Flashcards {
     return button;
   }
 
+  // The entries of the three menus of the home screen, as menuButton() takes
+  // them. Collections inside others are set in by one wide space for each
+  // level; Zotero gives the level when it lists a library's collections with
+  // those inside them.
   libraryChoices() {
     return this.libraries().map(library => [library.libraryID, library.name, library.libraryID === this.libraryID]);
   }
@@ -600,9 +824,13 @@ var Flashcards = class Flashcards {
     return [["", this.t("allTags"), !this.tag], ...(tags.length ? [[null]] : []), ...tags.map(tag => [tag, tag, tag === this.tag])];
   }
 
+  // The home screen: the counts, the buttons that start a review, a browse or
+  // the list, a line about what comes next, a box for when there is no card,
+  // and the settings.
   buildHome() {
     this.homeTitle = this.el("h1", { class: "zfc-title", text: this.t("homeTitle") });
     this.countNodes = {};
+    // A tile of the counts: a number, its label, and a line under them.
     let tile = (kind, label) => {
       let number = this.el("div", { class: "zfc-count-n", text: "–" });
       let sub = this.el("div", { class: "zfc-count-sub" });
@@ -627,6 +855,7 @@ var Flashcards = class Flashcards {
       text: this.t(direction === "front" ? "directionFront" : "directionBack")
     }));
     this.dailyInput = this.el("input", { class: "zfc-number", type: "text", inputmode: "numeric", maxlength: "3", "aria-label": this.t("dailyNew") });
+    // A line of the settings: its label and its control.
     let row = (label, control, name) => this.el("div", { class: "zfc-setting", "data-setting": name }, [
       this.el("span", { class: "zfc-setting-label", text: this.t(label) }), control
     ]);
@@ -645,6 +874,7 @@ var Flashcards = class Flashcards {
     this.listButton.addEventListener("click", () => this.showList());
     this.incompleteButton.addEventListener("click", () => this.showList("incomplete"));
     for (let button of this.directionButtons) button.addEventListener("click", () => this.setDirection(button.getAttribute("data-direction")));
+    // The number typed is taken when the field is left, or on Enter.
     let commit = () => {
       this.setDailyNew(this.dailyInput.value);
       // What was typed, as it was understood.
@@ -653,6 +883,7 @@ var Flashcards = class Flashcards {
     this.dailyInput.addEventListener("change", commit);
     this.dailyInput.addEventListener("keydown", event => {
       if (event.key !== "Enter") return;
+      // Enter ends here: nothing further up is to act on it.
       event.stopPropagation();
       commit();
     });
@@ -665,6 +896,9 @@ var Flashcards = class Flashcards {
     ]);
   }
 
+  // The review screen, for a session and for a browse alike: a bar with the
+  // progress, the card, and under it the button that turns it, the four
+  // answers, or the arrows of a browse.
   buildReview() {
     this.quitButton = this.el("button", { class: "zfc-plain", type: "button", "data-action": "quit", text: this.t("quit") });
     this.progressText = this.el("span", { class: "zfc-progress-text", role: "status" });
@@ -683,6 +917,7 @@ var Flashcards = class Flashcards {
       this.el("span", { text: this.t("reveal") }), this.el("kbd", { text: this.t("revealKey") })
     ]);
     this.answerButtons = {};
+    // One button for each answer: its label, the delay it would give, its key.
     this.answersBox = this.el("div", { class: "zfc-answers" }, FlashcardsScheduler.ANSWERS.map((answer, index) => {
       let delay = this.el("span", { class: "zfc-delay" });
       let button = this.el("button", { class: "zfc-answer-button", type: "button", "data-answer": answer }, [
@@ -718,6 +953,8 @@ var Flashcards = class Flashcards {
     ]);
   }
 
+  // The summary at the end of a session: how many cards were reviewed, how
+  // many times each answer was given, and what comes next.
   buildDone() {
     this.doneCards = this.el("div", { class: "zfc-done-cards" });
     this.tallyNodes = {};
@@ -736,6 +973,8 @@ var Flashcards = class Flashcards {
     ]);
   }
 
+  // The list of cards: a search field, the filters by state, the rows on the
+  // left and, on the right, the card chosen in full.
   buildList() {
     this.input = this.el("input", {
       class: "zfc-query", type: "text", placeholder: this.t("searchPlaceholder"), "aria-label": this.t("searchPlaceholder"),
@@ -745,6 +984,8 @@ var Flashcards = class Flashcards {
       class: "zfc-chip", type: "button", "data-filter": kind, text: this.t("filter" + kind[0].toUpperCase() + kind.slice(1))
     }));
     this.listCount = this.el("span", { class: "zfc-list-count", role: "status" });
+    // The spacer is given the height of all the rows together, so that the
+    // scroll bar is true while only the rows in view exist.
     this.spacer = this.el("div", { class: "zfc-spacer" });
     this.rowsBox = this.el("div", { class: "zfc-rows", tabindex: "0", role: "listbox", "aria-label": this.t("listLabel") }, [this.spacer]);
     this.listEmpty = this.el("div", { class: "zfc-list-empty", text: this.t("listEmpty") });
@@ -753,6 +994,8 @@ var Flashcards = class Flashcards {
     this.input.addEventListener("input", () => this.setQuery(this.input.value));
     for (let button of this.filterButtons) button.addEventListener("click", () => this.setFilter(button.getAttribute("data-filter")));
     this.rowsBox.addEventListener("scroll", () => this.scheduleRows(), { passive: true });
+    // A row is chosen as the button goes down; a double click leads to its
+    // entry in the library.
     this.rowsBox.addEventListener("mousedown", event => {
       let row = event.target?.closest?.(".zfc-row");
       if (row) this.select(row._id);
@@ -769,6 +1012,8 @@ var Flashcards = class Flashcards {
 
   // ---- Screens --------------------------------------------------------------------
 
+  // Put a screen in view: "home", "review", "done" or "list". The stylesheet
+  // does the showing, from the data-screen attribute of the root.
   show(screen) {
     this.screen = screen;
     if (!this.root) return;
@@ -779,6 +1024,7 @@ var Flashcards = class Flashcards {
   }
 
   // Put the keyboard where the screen in view takes it.
+  // Also what Zotero calls, through the hooks, when the tab is selected.
   focus() {
     if (!this.tab || !this.root) return;
     let target = this.screen === "review" ? this.card
@@ -788,6 +1034,8 @@ var Flashcards = class Flashcards {
     target.focus({ preventScroll: true });
   }
 
+  // Back to the home screen: the session or the browse under way is dropped,
+  // and its answers can no longer be taken back.
   showHome() {
     this.session = null;
     this.browse = null;
@@ -796,32 +1044,59 @@ var Flashcards = class Flashcards {
     this.focus();
   }
 
+  // Give an element its text, only when it changes: a status that says the
+  // same thing is not read out again, nor the page laid out again.
   text(node, text) {
     if (node.textContent !== text) node.textContent = text;
   }
 
+  // Show or hide the notice about the record's file: a file that could not be
+  // read when the plugin started, or answers that could not be written. The
+  // trouble is the record's, and so shared by all the windows; so is the fact
+  // that its notice was closed.
+  // The trouble with the file found comes first, then the write that failed;
+  // one whose notice was closed is passed over. Three things can have happened
+  // to the file found: it was put aside under a name the notice gives; it
+  // could not be read at all; or it could not be put aside. In the last two
+  // the record is read-only, and the notice cannot be closed: it is the only
+  // sign that the answers given now will not be kept.
   renderNotice() {
-    let record = this.record, text = "";
-    if (record?.problem) {
-      let { kind, kept } = record.problem;
-      let file = kept ? PathUtils.filename(kept) : "";
-      text = kind === "newer" ? this.t("stateNewer", { file }) : file ? this.t("stateCorrupt", { file }) : this.t("stateCorruptLost");
+    let record = this.record, told = Flashcards.shared.told, text = "";
+    let problem = record?.problem, failure = record?.failure;
+    // Which of the two the notice is about, for dismissNotice().
+    this.noticeFor = null;
+    if (problem && !told.has(problem)) {
+      this.noticeFor = "problem";
+      let { kind, kept, error } = problem;
+      // Why the file could not be read, or could not be put aside.
+      let why = { error: String(error?.message || error) };
+      if (kind === "unreadable") text = this.t("stateUnreadable", why);
+      else if (kept) text = this.t(kind === "newer" ? "stateNewer" : "stateCorrupt", { file: PathUtils.filename(kept) });
+      else text = this.t(kind === "newer" ? "stateNewerStuck" : "stateCorruptStuck", why);
     }
-    else if (record?.failure) text = this.t("saveFailed", { error: String(record.failure?.message || record.failure) });
+    else if (failure && !told.has(failure)) {
+      this.noticeFor = "failure";
+      text = this.t("saveFailed", { error: String(failure?.message || failure) });
+    }
     this.text(this.noticeText, text);
     this.notice.hidden = !text;
+    this.noticeDismiss.hidden = !!record?.readOnly;
   }
 
-  // The user has been told: the file's trouble is not brought up again.
+  // The user has been told: the trouble the notice was about is not brought
+  // up again. It stays in the record: answers that could not be written are
+  // still unsaved, still tried again at the next answer and when Zotero quits,
+  // and a write that fails again brings a notice of its own. The notice of a
+  // read-only record has no button for this, and is never closed.
   dismissNotice() {
-    if (this.record) {
-      this.record.problem = null;
-      this.record.failure = null;
-    }
+    let trouble = this.noticeFor && this.record?.[this.noticeFor];
+    if (trouble && !this.record.readOnly) Flashcards.shared.told.add(trouble);
     this.renderNotice();
     this.focus();
   }
 
+  // A day number in words: today (or earlier), tomorrow, or a date, with its
+  // year when it is not this one.
   formatDay(day) {
     let today = this.today();
     if (day <= today) return this.t("today");
@@ -834,8 +1109,10 @@ var Flashcards = class Flashcards {
   }
 
   // A delay in days, as short as it can be said.
+  // Days up to a month, then months, then years, to one decimal.
   formatDelay(days) {
     if (!days) return this.t("delaySoon");
+    // A number to one decimal, written as Zotero's language writes numbers.
     let number = value => {
       value = Math.round(value * 10) / 10;
       try { return new Intl.NumberFormat(Zotero.locale, { maximumFractionDigits: 1 }).format(value); }
@@ -857,6 +1134,12 @@ var Flashcards = class Flashcards {
       : this.t("nextLater", { n: next.count, date: this.formatDay(next.day) });
   }
 
+  // Draw the home screen from what is known now: the choices made, the
+  // counts, what a session would hold. While the cards or the record are
+  // still being read, or when they could not be, the counts show a dash and
+  // nothing can be started.
+  // Called whenever any of it may have changed, even with another screen in
+  // view.
   renderHome() {
     if (!this.tab || !this.root) return;
     this.renderNotice();
@@ -872,6 +1155,7 @@ var Flashcards = class Flashcards {
       button.toggleAttribute("data-current", chosen);
       button.setAttribute("aria-pressed", String(chosen));
     }
+    // A number being typed is not replaced under the user's fingers.
     if (this.doc.activeElement !== this.dailyInput) this.dailyInput.value = String(this.dailyNew);
     this.homeScreen.toggleAttribute("data-loading", !this.ready);
     if (!this.ready) {
@@ -882,11 +1166,14 @@ var Flashcards = class Flashcards {
       this.startButton.disabled = this.browseButton.disabled = this.listButton.disabled = true;
       this.text(this.startButton, this.t("start"));
       this.incompleteButton.hidden = true;
-      this.text(this.homeStatus, this.t("loading"));
+      // Still reading, or the reading failed: then the reason is given.
+      this.text(this.homeStatus, this.failed ? this.t("loadFailed", { error: String(this.failed?.message || this.failed) }) : this.t("loading"));
       this.emptyBox.hidden = true;
       return;
     }
     let counts = this.counts(), session = this.composed();
+    // How many new cards a session started now would hold; the other new
+    // cards wait for another day.
     let fresh = session.filter(card => !this.stateOf(card.ref)).length;
     this.text(this.countNodes.due.number, String(counts.due));
     this.text(this.countNodes.learning.number, String(counts.learning));
@@ -901,6 +1188,8 @@ var Flashcards = class Flashcards {
     this.listButton.disabled = !counts.total;
     this.incompleteButton.hidden = !counts.incomplete;
     this.text(this.incompleteButton, this.t("incompleteLink", { n: counts.incomplete }));
+    // The line under the buttons: nothing to do now, when cards next come
+    // due, how many new ones wait.
     let status = [];
     if (complete && !session.length) status.push(this.t("nothingDue"));
     if (complete) {
@@ -910,6 +1199,8 @@ var Flashcards = class Flashcards {
       if (waiting > 0) status.push(this.t("moreNew", { n: waiting }));
     }
     this.text(this.homeStatus, status.join(" "));
+    // No card at all: say why, differently when a collection or a tag hides
+    // the entries the library has.
     let none = !counts.total;
     this.emptyBox.hidden = !none;
     if (none) {
@@ -921,6 +1212,9 @@ var Flashcards = class Flashcards {
 
   // ---- Reviewing ------------------------------------------------------------------
 
+  // Start a session with the cards being learned, those due, and the new
+  // ones of the day. Each answer goes to the record at once; a write that
+  // fails is logged, and the notice says so until a later write succeeds.
   startReview() {
     if (!this.ready) return;
     let cards = this.composed();
@@ -931,12 +1225,20 @@ var Flashcards = class Flashcards {
       states: ref => record.get(ref, side),
       save: (ref, state) => {
         record.set(ref, side, state).then(() => {
-          if (!record.failure) return;
-          Zotero.logError(record.failure);
+          if (record.failure) {
+            Zotero.logError(record.failure);
+            // A write that fails is said each time: also when the notice of
+            // the failure before it was closed, and the error is the same.
+            Flashcards.shared.told.delete(record.failure);
+          }
+          // The notice follows the record: it comes with a write that failed
+          // and goes with the next one that succeeds.
           if (this.tab) this.renderNotice();
         });
       },
-      today: this.today()
+      // The day is asked at each answer: in a session that goes on past four
+      // in the morning, what is answered then belongs to the new day.
+      today: () => this.today()
     });
     this.revealed = false;
     this.show("review");
@@ -957,11 +1259,14 @@ var Flashcards = class Flashcards {
     this.focus();
   }
 
+  // The card in view on the review screen, in a session or in a browse; null
+  // when there is none.
   currentCard() {
     return this.browse ? this.browse.cards[this.browse.index] || null : this.session?.current || null;
   }
 
   // Paragraphs and line breaks of a text, as nodes.
+  // The text goes in as text: nothing of an entry is ever read as markup.
   fill(node, text) {
     node.replaceChildren(...String(text || "").split(/\n{2,}/).filter(Boolean).map(paragraph => {
       let lines = paragraph.split("\n"), p = this.el("p");
@@ -984,6 +1289,9 @@ var Flashcards = class Flashcards {
     node.hidden = !parts.length;
   }
 
+  // Draw the review screen for the card in view: its question, its answer
+  // once turned, and what can be done with it. In a session, the progress and
+  // the delay each answer would give; in a browse, the place among the cards.
   renderReview() {
     let card = this.currentCard();
     if (!card) return;
@@ -993,6 +1301,7 @@ var Flashcards = class Flashcards {
     this.reviewScreen.toggleAttribute("data-revealed", this.revealed);
     this.card.setAttribute("data-ref", card.ref);
     this.card.setAttribute("data-direction", this.direction);
+    // A long question is set as a text to read, not as a headword.
     this.card.toggleAttribute("data-long", faces.question.length > 90);
     this.fill(this.question, faces.question);
     this.fill(this.answerText, faces.answer);
@@ -1022,6 +1331,7 @@ var Flashcards = class Flashcards {
     for (let [answer, { delay }] of Object.entries(this.answerButtons)) this.text(delay, this.formatDelay(preview[answer]));
   }
 
+  // Turn the card in view.
   reveal() {
     if (this.screen !== "review" || this.revealed || !this.currentCard()) return;
     this.revealed = true;
@@ -1029,6 +1339,8 @@ var Flashcards = class Flashcards {
     this.focus();
   }
 
+  // Answer the card in hand, which must be turned, and go on to the next one,
+  // or to the summary after the last.
   answer(answer) {
     if (this.screen !== "review" || this.browse || !this.session || !this.revealed) return;
     this.session.answer(answer);
@@ -1040,6 +1352,8 @@ var Flashcards = class Flashcards {
     }
   }
 
+  // Take back the last answer of the session, from the review screen or from
+  // the summary, and show its card again, unturned.
   undo() {
     if (!this.session || this.browse || !this.session.canUndo) return;
     if (this.screen !== "review" && this.screen !== "done") return;
@@ -1061,6 +1375,8 @@ var Flashcards = class Flashcards {
     this.focus();
   }
 
+  // The session is over: show the summary. The session is kept, so that its
+  // last answer can still be taken back from there.
   finish() {
     let session = this.session;
     this.show("done");
@@ -1075,6 +1391,9 @@ var Flashcards = class Flashcards {
     this.showHome();
   }
 
+  // Show the entry of a card in Zotero's library: the library tab, which
+  // Zotero names "zotero-pane", is brought forward, and the item selected in
+  // it. This tab stays open behind, with its session. A failure is logged.
   async showInLibrary(card) {
     if (!card) return;
     try {
@@ -1088,10 +1407,14 @@ var Flashcards = class Flashcards {
 
   // ---- The list of cards ----------------------------------------------------------
 
+  // What a card is for the list: "incomplete", or what the scheduler says of
+  // it today.
   statusOf(card) {
     return card.complete ? FlashcardsScheduler.status(this.stateOf(card.ref), this.today()) : "incomplete";
   }
 
+  // Show the list of cards, filtered by a state when one is given. The session
+  // or the browse under way is dropped.
   showList(filter = null) {
     if (!this.ready) return;
     this.session = null;
@@ -1102,6 +1425,8 @@ var Flashcards = class Flashcards {
     this.focus();
   }
 
+  // The search typed, and below the state chosen: the list is worked out
+  // again and shown from its top.
   setQuery(text) {
     this.queryText = String(text ?? "");
     if (this.input.value !== this.queryText) this.input.value = this.queryText;
@@ -1115,6 +1440,8 @@ var Flashcards = class Flashcards {
     this.renderList();
   }
 
+  // Work out which cards the list holds, by the state chosen and then by the
+  // search, and draw it: the count, the rows in view, the card chosen.
   renderList() {
     if (!this.tab || !this.ready) return;
     let query = this.queryText.trim();
@@ -1137,6 +1464,8 @@ var Flashcards = class Flashcards {
     this.renderDetail();
   }
 
+  // Draw the rows at the next frame, once for all the scrolling and resizing
+  // that comes before it.
   scheduleRows() {
     if (this.frame || !this.tab) return;
     this.frame = this.window.requestAnimationFrame(() => {
@@ -1146,6 +1475,8 @@ var Flashcards = class Flashcards {
   }
 
   // Only the rows in view, and a few around, are in the page.
+  // Each row is placed by its rank in the results; a row that has left the
+  // view is taken out, one that enters it is made.
   renderRows() {
     let height = Flashcards.ROW_HEIGHT, box = this.rowsBox;
     let first = Math.max(0, Math.floor(box.scrollTop / height) - 6);
@@ -1171,6 +1502,8 @@ var Flashcards = class Flashcards {
     }
   }
 
+  // A row of the list: the word, the start of the definition, the state, and
+  // the day the card comes back.
   createRow(card) {
     let status = this.statusOf(card), state = card.complete ? this.stateOf(card.ref) : null;
     let when = state && status !== "learning" ? this.formatDay(state.due) : "";
@@ -1184,6 +1517,8 @@ var Flashcards = class Flashcards {
     return row;
   }
 
+  // Choose a card of the list, by the id of its item. reveal: scroll just
+  // enough for its row to be in view.
   select(id, { reveal = false } = {}) {
     this.selectedID = id;
     if (reveal && id != null) {
@@ -1230,10 +1565,15 @@ var Flashcards = class Flashcards {
 
   // ---- Keyboard -------------------------------------------------------------------
 
+  // Every key pressed in the tab, before the element that has the keyboard
+  // gets it. What a key does depends on the screen in view. A key that is used
+  // goes no further, so that Zotero's own shortcuts do not act on it as well.
   onKey(event) {
     if (event.isComposing || event.defaultPrevented) return;
     let key = event.key, typing = !!event.target?.matches?.("input, textarea");
+    // The key that shortcuts are made with: Command on a Mac, Control elsewhere.
     let accel = Zotero.isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    // A key that is used: neither its usual effect nor anything further on.
     let consume = () => {
       event.preventDefault();
       event.stopPropagation();
@@ -1245,6 +1585,7 @@ var Flashcards = class Flashcards {
       }
       return;
     }
+    // Any other shortcut is Zotero's or the system's.
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (this.screen === "review") {
       // The digits by where they are on the keyboard: some layouts need Shift for them.

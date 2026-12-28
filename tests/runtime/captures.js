@@ -42,6 +42,7 @@ for (let day = -3; day < 0; day++) {
 }
 // Two cards of the pictures are due when the pictures need them.
 let due = (front, day) => record.set(cardOf(front).ref, "f", { interval: 3, ease: 2.5, due: day, reps: 2, lapses: 0, first: today - 3, last: day - 3 });
+// Bring a card to the front of the session, for it to be the one in the picture.
 let inHand = front => {
   let at = fc.session.queue.findIndex(card => card.front === front);
   fc.session.queue.unshift(...fc.session.queue.splice(at, 1));

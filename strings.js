@@ -1,7 +1,16 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Interface texts. The language follows Zotero's; English is the fallback. */
+/* Interface texts. The language follows Zotero's; English is the fallback.
+ *
+ * flashcards.js reads a text by its name, and bootstrap.js reads the one that
+ * says what a Zotero lacks. {name} in a text is a blank that the caller
+ * fills. A name ending in "One" holds the text for a count of one, taken in
+ * place of the same name without that ending. The two languages must hold
+ * the same names and the same blanks, and every text must be in use: a unit
+ * test sees to both. */
 var FlashcardsStrings = {
   en: {
+    // The window: the tab, the button and the menu entry that open it, the
+    // message for a Zotero the plugin cannot run in, the bar at the top of the tab.
     tabTitle: "Review",
     open: "ZotVocab",
     openTooltip: "Review dictionary entries as flashcards",
@@ -9,7 +18,10 @@ var FlashcardsStrings = {
     navHome: "Home",
     navList: "Cards",
     loading: "Reading the entries…",
+    loadFailed: "Reading failed ({error}). Close this tab and open it again to try once more.",
 
+    // The home screen: the counts, the buttons, what comes next, the settings,
+    // the library without entries, and the notice about the record's file.
     homeTitle: "Vocabulary review",
     countDue: "To review",
     countLearning: "Being learned",
@@ -43,11 +55,15 @@ var FlashcardsStrings = {
     emptyText: "Cards are made from the items of type “Dictionary Entry”: the title is the word, the abstract its definition.",
     emptyFiltered: "No dictionary entry in this collection or with this tag.",
     stateCorrupt: "The file that records your reviews could not be read. It was put aside as “{file}” and the record starts afresh.",
-    stateCorruptLost: "The file that records your reviews could not be read. The record starts afresh.",
     stateNewer: "The file that records your reviews was written by a newer version of ZotVocab. It was put aside as “{file}” and the record starts afresh.",
+    stateUnreadable: "The file that records your reviews could not be opened ({error}). It is left as it is, and nothing you answer now will be saved. Restart Zotero to try again.",
+    stateCorruptStuck: "The file that records your reviews could not be read, and could not be put aside ({error}). It is left as it is, and nothing you answer now will be saved. Restart Zotero to try again.",
+    stateNewerStuck: "The file that records your reviews was written by a newer version of ZotVocab, and could not be put aside ({error}). It is left as it is, and nothing you answer now will be saved. Restart Zotero to try again.",
     saveFailed: "Your answers could not be saved: {error}",
     dismiss: "Close",
 
+    // The review: turning a card, the four answers and the delay each one
+    // announces, the bar of a session, a browse.
     reveal: "Show the answer",
     revealKey: "Space",
     again: "Again",
@@ -58,6 +74,8 @@ var FlashcardsStrings = {
     delayDays: "{n} d",
     delayMonths: "{n} mo",
     delayYears: "{n} y",
+    // Asked for by name for a delay under two years: French tells "an" from
+    // "ans" there, and English writes both alike.
     delayYearsOne: "{n} y",
     quit: "Leave",
     undo: "Undo the last answer",
@@ -67,11 +85,14 @@ var FlashcardsStrings = {
     progress: "{done} of {total}",
     browsing: "Browsing: nothing is recorded",
 
+    // The summary at the end of a session.
     doneTitle: "Session complete",
     doneCards: "{n} cards reviewed",
     doneCardsOne: "1 card reviewed",
     backHome: "Back to home",
 
+    // The list of cards. The filters and the states are asked for by a name put
+    // together: "filter" or "status", then the state.
     searchPlaceholder: "Search the cards",
     filterAll: "All",
     filterDue: "To review",
@@ -94,6 +115,7 @@ var FlashcardsStrings = {
     incompleteHint: "This entry has no definition yet. Write one in its abstract, or in its title after “: ”.",
     listLabel: "Cards"
   },
+  // The same texts in French, in the same order.
   fr: {
     tabTitle: "Révision",
     open: "ZotVocab",
@@ -102,6 +124,7 @@ var FlashcardsStrings = {
     navHome: "Accueil",
     navList: "Cartes",
     loading: "Lecture des entrées…",
+    loadFailed: "La lecture a échoué ({error}). Fermez cet onglet puis rouvrez-le pour réessayer.",
 
     homeTitle: "Révision du vocabulaire",
     countDue: "À réviser",
@@ -136,8 +159,10 @@ var FlashcardsStrings = {
     emptyText: "Les cartes viennent des documents de type « Entrée de dictionnaire » : le titre est le mot, le résumé sa définition.",
     emptyFiltered: "Aucune entrée de dictionnaire dans cette collection ou avec ce marqueur.",
     stateCorrupt: "Le fichier qui garde la trace de vos révisions était illisible. Il a été mis de côté sous le nom « {file} » et le suivi repart de zéro.",
-    stateCorruptLost: "Le fichier qui garde la trace de vos révisions était illisible. Le suivi repart de zéro.",
     stateNewer: "Le fichier qui garde la trace de vos révisions a été écrit par une version plus récente de ZotVocab. Il a été mis de côté sous le nom « {file} » et le suivi repart de zéro.",
+    stateUnreadable: "Le fichier qui garde la trace de vos révisions n'a pas pu être ouvert ({error}). Il est laissé tel quel, et rien de ce que vous répondez maintenant ne sera enregistré. Redémarrez Zotero pour réessayer.",
+    stateCorruptStuck: "Le fichier qui garde la trace de vos révisions était illisible et n'a pas pu être mis de côté ({error}). Il est laissé tel quel, et rien de ce que vous répondez maintenant ne sera enregistré. Redémarrez Zotero pour réessayer.",
+    stateNewerStuck: "Le fichier qui garde la trace de vos révisions a été écrit par une version plus récente de ZotVocab et n'a pas pu être mis de côté ({error}). Il est laissé tel quel, et rien de ce que vous répondez maintenant ne sera enregistré. Redémarrez Zotero pour réessayer.",
     saveFailed: "Vos réponses n'ont pas pu être enregistrées : {error}",
     dismiss: "Fermer",
 
@@ -189,4 +214,5 @@ var FlashcardsStrings = {
   }
 };
 
+// For the unit tests, which load this file as a module.
 if (typeof module !== "undefined") module.exports = FlashcardsStrings;
