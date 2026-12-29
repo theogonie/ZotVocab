@@ -14,7 +14,7 @@ L'extension ne modifie jamais la bibliothèque : elle la lit, et garde le suivi 
 
 Il faut Zotero 10 ou Zotero 11.
 
-1. Téléchargez le fichier `ZotVocab-0.1.0.xpi` depuis la page [Releases](https://github.com/theochass/ZotVocab/releases) du dépôt, ou construisez-le (voir [Construire et tester](#construire-et-tester)).
+1. Téléchargez le fichier `.xpi` de la dernière version depuis la page [Releases](https://github.com/theogonie/ZotVocab/releases) du dépôt, ou construisez-le (voir [Construire et tester](#construire-et-tester)).
 2. Dans Zotero : Outils → Extensions, roue dentée, « Install Plugin From File… », puis choisissez le fichier.
 
 **Pour installer une nouvelle version à la main**, installez le nouveau fichier par-dessus l'ancien, sans cliquer « Remove » avant. Dans Zotero 10.0.11, retirer une extension puis l'installer de nouveau dans la même fenêtre des extensions la fait disparaître au redémarrage suivant : le retrait reste en attente, et Zotero l'applique à la version qui vient d'être installée. Après un « Remove », cliquez « Undo » ou fermez la fenêtre des extensions avant d'installer.
@@ -142,7 +142,7 @@ Le suivi est écrit dans un fichier `flashcards/state.json`, dans le répertoire
 ## Construire et tester
 
 ```sh
-python3 scripts/build.py          # écrit dist/ZotVocab-0.1.1.xpi
+python3 scripts/build.py          # écrit dist/ZotVocab-0.1.2.xpi
 node --test tests/*.test.cjs      # tests unitaires
 python3 tests/runtime/run.py      # contrôles dans un vrai Zotero
 ```

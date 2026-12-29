@@ -37,7 +37,7 @@ RUNTIME_FILES = (
 )
 # Where releases are published: the manifest's update URL must point there,
 # and the package of each version is downloaded from there.
-RELEASES = "https://github.com/theochass/ZotVocab/releases"
+RELEASES = "https://github.com/theogonie/ZotVocab/releases"
 
 
 def add_file(archive, path, name):

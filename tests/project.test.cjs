@@ -71,7 +71,7 @@ test("the manifest names the plugin, Zotero 10 and 11, and where updates are ann
   assert.deepEqual([manifest.name, app.id, app.strict_min_version, app.strict_max_version],
     ["ZotVocab", "flashcards@local.zotero.plugins", "10.0", "11.*"]);
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(app.update_url, "https://github.com/theochass/ZotVocab/releases/latest/download/updates.json");
+  assert.equal(app.update_url, "https://github.com/theogonie/ZotVocab/releases/latest/download/updates.json");
 });
 
 test("the plugin never writes to the library", () => {
